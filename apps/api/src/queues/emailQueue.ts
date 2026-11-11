@@ -7,7 +7,7 @@ export const EMAIL_QUEUE = 'email-send';
 
 export interface EmailJobData {
   emailId: string;
-  /** The rate-limit window this job has reserved a seat in (Phase 3). */
+  /** The rate-limit window this job has reserved a seat in. */
   reservedWindow?: number;
 }
 

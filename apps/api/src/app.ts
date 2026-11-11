@@ -19,6 +19,7 @@ import { logger } from './lib/logger.js';
 import { authRouter } from './modules/auth/routes.js';
 import { requireAuth } from './modules/auth/requireAuth.js';
 import { campaignsRouter } from './modules/campaigns/routes.js';
+import { emailsRouter } from './modules/emails/routes.js';
 import { configRouter } from './modules/config/routes.js';
 import { healthRouter } from './modules/health/routes.js';
 import { sendersRouter } from './modules/senders/routes.js';
@@ -127,6 +128,7 @@ export function createApp(options: AppOptions = {}): Express {
   api.use('/config', configRouter);
   api.use('/senders', sendersRouter);
   api.use('/campaigns', campaignsRouter);
+  api.use('/emails', emailsRouter);
   api.use('/integrations/slack', slack.privateRouter);
   app.use('/api', api);
 

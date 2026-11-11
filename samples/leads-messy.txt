@@ -1,0 +1,6 @@
+Ada Lovelace <ADA@Example.test>, grace@hopper.test; alan@turing.test
+  katherine.johnson@nasa.test
+dorothy@vaughan.test dorothy@vaughan.test
+not-an-email, plainword, bad@nodot, @nolocal.test
+Contact: margaret.hamilton@mit.test.
+tim@berners-lee.test;tim@BERNERS-LEE.test

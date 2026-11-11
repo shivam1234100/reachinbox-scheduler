@@ -38,6 +38,17 @@ describe('parseEnv', () => {
       MAX_RECIPIENTS_PER_CAMPAIGN: 10000,
       BULL_BOARD_PATH: '/admin/queues',
       ES_EMAILS_INDEX: 'emails',
+      ES_REQUEST_TIMEOUT_MS: 10000,
+      SEARCH_JOB_ATTEMPTS: 50,
+      SEARCH_JOB_BACKOFF_MS: 2000,
+      SEARCH_JOB_BACKOFF_MAX_MS: 60000,
+      SEARCH_WORKER_CONCURRENCY: 2,
+      SEARCH_DEFAULT_PAGE_SIZE: 20,
+      SEARCH_MAX_PAGE_SIZE: 100,
+      SEARCH_MAX_QUERY_LENGTH: 200,
+      SEARCH_MAX_RESULTS: 10000,
+      LIST_DEFAULT_PAGE_SIZE: 25,
+      LIST_MAX_PAGE_SIZE: 100,
     });
   });
 
@@ -89,6 +100,18 @@ describe('parseEnv', () => {
     expect(problemsFor({ ...valid, MAX_EMAILS_PER_HOUR_PER_SENDER: '-5' }).join('\n')).toContain(
       'MAX_EMAILS_PER_HOUR_PER_SENDER',
     );
+  });
+
+  it('rejects non-positive search limits and names the variable', () => {
+    for (const name of [
+      'SEARCH_MAX_PAGE_SIZE',
+      'SEARCH_JOB_ATTEMPTS',
+      'SEARCH_JOB_BACKOFF_MS',
+      'SEARCH_MAX_RESULTS',
+      'ES_REQUEST_TIMEOUT_MS',
+    ]) {
+      expect(problemsFor({ ...valid, [name]: '0' }).join('\n'), name).toContain(`${name}:`);
+    }
   });
 
   it('allows the minimum send gap to be zero', () => {

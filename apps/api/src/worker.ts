@@ -6,11 +6,14 @@ import { createMailer } from './lib/mailer.js';
 import { closeRedis, redis } from './lib/redis.js';
 import { registerShutdown } from './lib/shutdown.js';
 import { withTimeout } from './lib/timeout.js';
+import { notifySearchIndex } from './modules/search/sync.js';
 import { enqueueRateLimitAlert } from './modules/slack/notifier.js';
 import { closeQueues } from './queues/emailQueue.js';
 import { closeNotificationQueue } from './queues/notificationQueue.js';
+import { closeSearchQueue } from './queues/searchQueue.js';
 import { createEmailWorker } from './workers/email.worker.js';
 import { createNotificationWorker } from './workers/notification.worker.js';
+import { createSearchWorker } from './workers/search.worker.js';
 import { reconcile } from './workers/reconcile.js';
 
 /** The worker is useless without Redis and Postgres, so it fails fast with a clear message. */
@@ -41,11 +44,15 @@ async function main(): Promise<void> {
 
   const mailer = createMailer();
   const notificationWorker = createNotificationWorker();
+  const searchWorker = createSearchWorker();
   const emailWorker = createEmailWorker({
     redis,
     mailer,
     // The moment a window fills or an email is deferred: queue ONE Slack alert for that window.
     onLimitReached: async (info) => void (await enqueueRateLimitAlert(redis, info)),
+    // Every state change goes to the search-index queue. It is only a Redis write, so it never
+    // waits on Elasticsearch: sending carries on while Elasticsearch is down.
+    onEmailChanged: (emailId) => notifySearchIndex([emailId]),
   });
 
   // Closers run in order: stop taking jobs and let the running ones finish, then close the
@@ -53,16 +60,18 @@ async function main(): Promise<void> {
   registerShutdown('worker', [
     { name: 'email worker', close: () => emailWorker.close() },
     { name: 'notification worker', close: () => notificationWorker.close() },
+    { name: 'search worker', close: () => searchWorker.close() },
     { name: 'smtp pools', close: () => mailer.close() },
     { name: 'queues', close: closeQueues },
     { name: 'notification queue', close: closeNotificationQueue },
+    { name: 'search queue', close: closeSearchQueue },
     { name: 'postgres', close: () => pool.end() },
     { name: 'redis', close: () => closeRedis(redis) },
   ]);
 
   logger.info(
     { concurrency: env.WORKER_CONCURRENCY, queuePrefix: env.QUEUE_PREFIX },
-    'worker ready: email-send, notifications',
+    'worker ready: email-send, notifications, search-index',
   );
 }
 

@@ -1,9 +1,7 @@
-import { Mail } from 'lucide-react';
 import { useEffect } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { GOOGLE_LOGIN_URL } from '../../api/endpoints';
-import { buttonStyles } from '../../components/ui/Button';
 import { GoogleIcon } from '../../components/ui/GoogleIcon';
 import { Spinner } from '../../components/ui/Spinner';
 import { LOGIN_ERROR_MESSAGES, parseLoginError } from './loginErrors';
@@ -25,25 +23,21 @@ export function LoginPage() {
   if (me.isPending) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <Spinner className="size-6 text-slate-400" label="Checking your session" />
+        <Spinner className="size-6 text-faint" label="Checking your session" />
       </div>
     );
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-xl bg-indigo-600 text-white">
-          <Mail className="size-6" aria-hidden />
-        </span>
-        <h1 className="mt-5 text-xl font-semibold text-slate-900">ReachInbox Scheduler</h1>
-        <p className="mt-1 text-sm text-slate-500">Sign in to schedule and track your emails.</p>
+    <main className="flex min-h-screen items-center justify-center bg-white px-4">
+      <div className="w-full max-w-[496px] rounded-xl border border-line bg-white px-[58px] py-[58px] max-sm:px-6">
+        <h1 className="text-center text-[38px] leading-tight font-semibold text-ink">Login</h1>
         {/* A real link, not a button: the browser has to navigate so Google can take over. */}
         <a
           href={GOOGLE_LOGIN_URL}
-          className={buttonStyles({ variant: 'secondary', size: 'lg', className: 'mt-6 w-full' })}
+          className="mt-8 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-primary-tint text-base text-ink transition-colors hover:bg-[#dcefe1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
-          <GoogleIcon className="size-5" />
+          <GoogleIcon className="size-[18px]" />
           Login with Google
         </a>
       </div>

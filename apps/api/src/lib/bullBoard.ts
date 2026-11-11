@@ -5,15 +5,18 @@ import type { Router } from 'express';
 import { env } from '../config/env.js';
 import { getEmailQueue } from '../queues/emailQueue.js';
 import { getNotificationQueue } from '../queues/notificationQueue.js';
+import { getSearchQueue } from '../queues/searchQueue.js';
 
 /**
- * The live queue dashboard (spec section 14). Phase 5 adds the search-index queue to this list.
+ * The live queue dashboard (spec section 14): email-send, notifications and search-index.
  */
 export function createBoardRouter(): Router {
   const serverAdapter = new ExpressAdapter();
   serverAdapter.setBasePath(env.BULL_BOARD_PATH);
   createBullBoard({
-    queues: [new BullMQAdapter(getEmailQueue()), new BullMQAdapter(getNotificationQueue())],
+    queues: [getEmailQueue(), getNotificationQueue(), getSearchQueue()].map(
+      (queue) => new BullMQAdapter(queue),
+    ),
     serverAdapter,
     options: { uiConfig: { boardTitle: 'ReachInbox Queues' } },
   });

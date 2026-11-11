@@ -28,9 +28,18 @@ export const SLACK_NOT_CONNECTED = {
   connectedAt: null,
 };
 
-/** Every signed-in page asks for the Slack status, so tests get a quiet default for it. */
+/** What the dashboard asks for on every signed-in page, so tests get quiet defaults for it. */
 const defaultHandlers: Record<string, Handler> = {
   'GET /api/integrations/slack': () => json(200, SLACK_NOT_CONNECTED),
+  'GET /api/emails/counts': () => json(200, { scheduled: 0, sent: 0, failed: 0 }),
+  'GET /api/emails': () => json(200, { items: [], nextCursor: null }),
+  'GET /api/config': () =>
+    json(200, {
+      maxEmailsPerHour: 200,
+      minDelayBetweenSendsMs: 2000,
+      maxRecipients: 10000,
+      bullBoardPath: '/admin/queues',
+    }),
 };
 
 /**
@@ -45,7 +54,8 @@ export function stubApi(overrides: Record<string, Handler>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const key = `${init?.method ?? 'GET'} ${String(input)}`;
       calls.push({ key, init });
-      const handler = handlers[key];
+      // A handler can be keyed with the exact query string, or without it to match any query.
+      const handler = handlers[key] ?? handlers[key.split('?')[0]!];
       if (!handler) throw new Error(`Unexpected request in test: ${key}`);
       return handler();
     }),

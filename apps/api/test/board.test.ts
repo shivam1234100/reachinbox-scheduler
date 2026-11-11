@@ -45,6 +45,12 @@ describe('Bull Board at /admin/queues', () => {
     expect(JSON.stringify(res.body)).toContain('email-send');
   });
 
+  it('lists all three queues: email-send, notifications and search-index', async () => {
+    const res = await request(app).get('/admin/queues/api/queues').set('Cookie', cookie);
+    const names = (res.body.queues as Array<{ name: string }>).map((q) => q.name).sort();
+    expect(names).toEqual(['email-send', 'notifications', 'search-index']);
+  });
+
   it('keeps the strict Content-Security-Policy off the board only', async () => {
     const board = await request(app).get('/admin/queues').set('Cookie', cookie);
     expect(board.headers['content-security-policy']).toBeUndefined();

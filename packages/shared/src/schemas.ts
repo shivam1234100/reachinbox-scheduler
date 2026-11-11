@@ -132,3 +132,9 @@ export const createCampaignSchema = (limits: CampaignLimits) =>
 /** Dashboard tabs. Scheduled shows scheduled, deferred and sending. Sent shows sent and failed. */
 export const TABS = ['scheduled', 'sent'] as const;
 export const tabSchema = z.enum(TABS);
+
+/** The statuses each tab shows (spec Figure 2). Search and the list endpoints use the same map. */
+export const TAB_STATUSES = {
+  scheduled: ['scheduled', 'deferred', 'sending'],
+  sent: ['sent', 'failed'],
+} as const satisfies Record<(typeof TABS)[number], readonly (typeof EMAIL_STATUSES)[number][]>;

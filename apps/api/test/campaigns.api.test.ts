@@ -78,6 +78,7 @@ describe('GET /api/config and /api/senders', () => {
       maxEmailsPerHour: 200,
       minDelayBetweenSendsMs: 1000,
       maxRecipients: 50,
+      bullBoardPath: '/admin/queues',
     });
   });
 

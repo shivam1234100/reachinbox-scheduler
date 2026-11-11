@@ -44,7 +44,7 @@ export type EmailJobResult =
   | { outcome: 'recovered'; messageId: string }
   | { outcome: 'skipped'; reason: 'not-found' | 'already-final' };
 
-/** Handed to the notifier (Slack, Phase 4) the moment a window fills or a send is deferred. */
+/** Handed to the notifier (Slack) the moment a window fills or a send is deferred. */
 export interface LimitReached {
   userId: string;
   campaignId: string;
@@ -65,6 +65,11 @@ export interface EmailProcessorDeps {
   mailer: Mailer;
   /** Called when a window fills or an email is deferred. Failures never affect sending. */
   onLimitReached?: (info: LimitReached) => Promise<void>;
+  /**
+   * Called after every state change of an email (deferred, sending, failed attempt, sent) so the
+   * search index follows along. Failures never affect sending.
+   */
+  onEmailChanged?: (emailId: string) => Promise<void>;
   // Replaceable so tests can control time and skip real waiting.
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -89,7 +94,7 @@ async function readSentMarker(redis: Redis, emailId: string): Promise<SentDetail
  *   D  claim the row (exactly one worker wins), send, marker, finalize
  */
 export function createEmailProcessor(deps: EmailProcessorDeps) {
-  const { redis, mailer, onLimitReached } = deps;
+  const { redis, mailer, onLimitReached, onEmailChanged } = deps;
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? realSleep;
   const seatFor = deps.reserveSeat ?? ((request: SeatRequest) => reserveSeat(redis, request));
@@ -102,6 +107,16 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
       await onLimitReached(info);
     } catch (err) {
       logger.error({ err: describeError(err) }, 'limit-reached notification failed');
+    }
+  }
+
+  /** Tells the search index this email changed. Whatever happens here, sending carries on. */
+  async function changed(emailId: string): Promise<void> {
+    if (!onEmailChanged) return;
+    try {
+      await onEmailChanged(emailId);
+    } catch (err) {
+      logger.error({ emailId, err: describeError(err) }, 'search-index notification failed');
     }
   }
 
@@ -184,6 +199,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
     const offset = Math.min(seat.seat * env.MIN_DELAY_BETWEEN_SENDS_MS, windowMs - 1);
     const runAt = windowStartMs(seat.window, windowSeconds) + offset;
     await markDeferred(email.id, new Date(runAt));
+    await changed(email.id);
     logger.info(
       { emailId: email.id, fromWindow: currentWindow, toWindow: seat.window, runAt },
       'hourly limit reached, email deferred to the next window',
@@ -207,6 +223,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
     const marker = await readSentMarker(redis, email.id);
     if (marker) {
       await finalizeSent(email, marker);
+      await changed(email.id);
       logger.info({ emailId: email.id }, 'recovered a sent email from its marker, no resend');
       return { outcome: 'recovered', messageId: marker.messageId };
     }
@@ -228,6 +245,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
     // (D) Claim the row. Exactly one worker can win.
     const claimed = await claimForSending(email.id, token ?? randomUUID());
     if (!claimed) return waitForClaim(job, token, await getEmailForSend(email.id));
+    await changed(email.id); // now `sending`
 
     let result: SendResult;
     try {
@@ -237,6 +255,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
       const final = permanent || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
       const reason = describeError(err);
       await markAttemptFailed(email.id, reason, final);
+      await changed(email.id);
       logger.warn({ emailId: email.id, permanent, final, err: reason }, 'send failed');
       // BullMQ applies the configured backoff to a plain error and gives up on an unrecoverable one.
       throw permanent ? new UnrecoverableError(reason) : err;
@@ -262,6 +281,7 @@ export function createEmailProcessor(deps: EmailProcessorDeps) {
       );
     }
     await finalizeSent(email, sent);
+    await changed(email.id);
 
     return { outcome: 'sent', messageId: result.messageId, previewUrl: result.previewUrl };
   };

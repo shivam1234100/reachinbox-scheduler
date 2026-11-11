@@ -14,6 +14,7 @@ import { campaigns, emails, type Campaign } from '../../db/schema.js';
 import { AppError, describeError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import { enqueueEmails, jobIdFor, type EnqueueRow } from '../../queues/emailQueue.js';
+import { notifySearchIndex } from '../search/sync.js';
 import { findActiveSender, listActiveSenders } from '../senders/repo.js';
 import { assignSenders, effectiveGapMs, planTimes } from './planner.js';
 
@@ -105,9 +106,26 @@ export async function ensureCampaignEnqueued(campaignId: string): Promise<void> 
   }
 }
 
+/** Queues every email of a campaign for the search index (idempotent: the index just re-syncs). */
+async function indexCampaign(campaignId: string): Promise<void> {
+  let after: string | undefined;
+  for (;;) {
+    const rows = await db
+      .select({ id: emails.id })
+      .from(emails)
+      .where(and(eq(emails.campaignId, campaignId), after ? gt(emails.id, after) : undefined))
+      .orderBy(asc(emails.id))
+      .limit(INSERT_CHUNK);
+    if (rows.length === 0) return;
+    await notifySearchIndex(rows.map((r) => r.id));
+    after = rows[rows.length - 1]!.id;
+  }
+}
+
 async function replay(campaign: Campaign): Promise<CreateCampaignResult> {
   // The first attempt may have been saved but never queued (Redis was down), so finish the job.
   await ensureCampaignEnqueued(campaign.id);
+  await indexCampaign(campaign.id);
   return { replayed: true, body: await describeExisting(campaign) };
 }
 
@@ -197,7 +215,7 @@ export async function createCampaign(
   }
 
   // After commit. If we die or Redis is down right here, the rows exist without jobs: a retry
-  // with the same Idempotency-Key finishes the job (replay), and boot reconciliation (Phase 3)
+  // with the same Idempotency-Key finishes the job (replay), and boot reconciliation
   // covers the rest.
   try {
     const toEnqueue: EnqueueRow[] = rows.map((r) => ({
@@ -214,6 +232,10 @@ export async function createCampaign(
       'Your campaign was saved but could not be queued yet. Retry the same request to finish.',
     );
   }
+
+  // The campaign is saved and queued for sending. Now make it searchable. This never fails the
+  // request: search is a projection, and `npm run es:reindex` rebuilds it.
+  await notifySearchIndex(rows.map((r) => r.id));
 
   return {
     replayed: false,

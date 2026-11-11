@@ -36,7 +36,7 @@ export function Avatar({ name, src, size = 'md', className }: AvatarProps) {
     <span
       className={cn(
         'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full',
-        'bg-indigo-100 font-semibold text-indigo-700',
+        'bg-field font-semibold text-ink-soft',
         sizes[size],
         className,
       )}

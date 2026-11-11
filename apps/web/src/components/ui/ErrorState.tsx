@@ -12,8 +12,8 @@ export function ErrorState({ title = 'Something went wrong', message, onRetry }:
     <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
       <TriangleAlert className="size-8 text-amber-500" aria-hidden />
       <div>
-        <p className="font-medium text-slate-900">{title}</p>
-        <p className="mt-1 text-sm text-slate-500">{message}</p>
+        <p className="font-medium text-ink">{title}</p>
+        <p className="mt-1 text-sm text-muted">{message}</p>
       </div>
       {onRetry && (
         <Button variant="secondary" onClick={onRetry}>

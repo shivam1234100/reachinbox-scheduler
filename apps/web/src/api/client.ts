@@ -68,7 +68,18 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
 
   const payload = await readBody(response);
   if (!response.ok) {
-    // A proxy or gateway answering for a server that is down or restarting.
+    // The API's own error body always wins: it says what actually went wrong (for example
+    // 503 SEARCH_UNAVAILABLE, which is about Elasticsearch and not about the server being down).
+    const parsed = apiErrorSchema.safeParse(payload);
+    if (parsed.success) {
+      throw new ApiRequestError(
+        response.status,
+        parsed.data.error.code,
+        parsed.data.error.message,
+        parsed.data.error.details,
+      );
+    }
+    // No API error body: a proxy or gateway answering for a server that is down or restarting.
     if (GATEWAY_STATUSES.has(response.status)) {
       throw new ApiRequestError(
         response.status,
@@ -76,15 +87,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
         'The server is unavailable right now. Please try again in a moment.',
       );
     }
-    const parsed = apiErrorSchema.safeParse(payload);
-    throw parsed.success
-      ? new ApiRequestError(
-          response.status,
-          parsed.data.error.code,
-          parsed.data.error.message,
-          parsed.data.error.details,
-        )
-      : new ApiRequestError(response.status, 'HTTP_ERROR', `Request failed (${response.status})`);
+    throw new ApiRequestError(response.status, 'HTTP_ERROR', `Request failed (${response.status})`);
   }
   return payload as T;
 }

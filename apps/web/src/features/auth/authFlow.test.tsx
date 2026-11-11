@@ -50,7 +50,7 @@ describe('signed out', () => {
 });
 
 describe('signed in', () => {
-  it('sends / to /scheduled and shows avatar, name and email in the header', async () => {
+  it('sends / to /scheduled and shows avatar, name and email in the sidebar', async () => {
     stubApi({ 'GET /api/auth/me': () => json(200, ME) });
     const { router } = renderApp('/');
 
@@ -59,7 +59,9 @@ describe('signed in', () => {
     const avatar = screen.getByRole('img', { name: 'Ada Lovelace' });
     expect(avatar).toHaveAttribute('src', 'https://example.test/ada.png');
     expect(avatar).toHaveAttribute('referrerpolicy', 'no-referrer');
-    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /account menu for ada lovelace/i }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/scheduled');
   });
 
@@ -105,6 +107,12 @@ describe('session check failures', () => {
   });
 });
 
+/** Logout lives in the user card's menu: open the menu, then choose it. */
+async function chooseLogout() {
+  await userEvent.click(await screen.findByRole('button', { name: /account menu/i }));
+  await userEvent.click(screen.getByRole('menuitem', { name: /logout/i }));
+}
+
 describe('logout', () => {
   it('posts to the API, goes to /login and does not re-ask who the user is', async () => {
     const api = stubApi({
@@ -113,7 +121,7 @@ describe('logout', () => {
     });
     const { router } = renderApp('/scheduled');
 
-    await userEvent.click(await screen.findByRole('button', { name: /logout/i }));
+    await chooseLogout();
 
     await screen.findByRole('link', { name: /login with google/i });
     expect(router.state.location.pathname).toBe('/login');
@@ -130,7 +138,7 @@ describe('logout', () => {
       'POST /api/auth/logout': () => apiError(401, 'UNAUTHORIZED', 'Authentication required'),
     });
     const { router } = renderApp('/scheduled');
-    await userEvent.click(await screen.findByRole('button', { name: /logout/i }));
+    await chooseLogout();
     await screen.findByRole('link', { name: /login with google/i });
     expect(router.state.location.pathname).toBe('/login');
   });
@@ -141,7 +149,7 @@ describe('logout', () => {
       'POST /api/auth/logout': () => apiError(500, 'INTERNAL_ERROR', 'Something went wrong'),
     });
     const { router } = renderApp('/scheduled');
-    await userEvent.click(await screen.findByRole('button', { name: /logout/i }));
+    await chooseLogout();
 
     expect(await screen.findByText('Could not log out. Please try again.')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/scheduled');

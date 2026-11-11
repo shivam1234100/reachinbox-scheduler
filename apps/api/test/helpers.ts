@@ -17,6 +17,9 @@ import { env } from '../src/config/env.js';
 import { redis } from '../src/lib/redis.js';
 import { closeQueues, getEmailQueue } from '../src/queues/emailQueue.js';
 import { closeNotificationQueue, getNotificationQueue } from '../src/queues/notificationQueue.js';
+import { closeSearchQueue, getSearchQueue } from '../src/queues/searchQueue.js';
+import { es } from '../src/lib/elastic.js';
+import { recreateEmailsIndex } from '../src/modules/search/indexAdmin.js';
 
 const created: string[] = [];
 
@@ -140,6 +143,16 @@ export async function resetDatabase(): Promise<void> {
 export async function resetQueue(): Promise<void> {
   await getEmailQueue().obliterate({ force: true });
   await getNotificationQueue().obliterate({ force: true });
+  await getSearchQueue().obliterate({ force: true });
+}
+
+/** Empties the test search index (and recreates it with the real mapping). Test index only. */
+export async function resetSearchIndex(): Promise<void> {
+  if (!env.ES_EMAILS_INDEX.endsWith('-test')) {
+    throw new Error(`Refusing to wipe Elasticsearch index "${env.ES_EMAILS_INDEX}"`);
+  }
+  await recreateEmailsIndex();
+  await es.indices.refresh({ index: env.ES_EMAILS_INDEX });
 }
 
 /**
@@ -167,6 +180,7 @@ export async function resetRedisKeys(): Promise<void> {
 export async function closeTestQueues(): Promise<void> {
   await closeQueues();
   await closeNotificationQueue();
+  await closeSearchQueue();
 }
 
 export async function sessionCookieFor(userId: string): Promise<string> {

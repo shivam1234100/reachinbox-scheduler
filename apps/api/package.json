@@ -17,6 +17,7 @@
     "dev:session": "tsx scripts/dev-session.ts",
     "load:test": "tsx scripts/load-test.ts",
     "check:duplicates": "tsx scripts/check-duplicates.ts",
+    "es:reindex": "tsx scripts/es-reindex.ts",
     "test": "vitest run"
   },
   "dependencies": {

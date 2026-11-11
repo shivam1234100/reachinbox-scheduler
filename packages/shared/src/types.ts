@@ -41,6 +41,8 @@ export interface ConfigResponse {
   maxEmailsPerHour: number;
   minDelayBetweenSendsMs: number;
   maxRecipients: number;
+  /** Where Bull Board lives on the API (BULL_BOARD_PATH), for the "Queue dashboard" link. */
+  bullBoardPath: string;
 }
 
 /** A sender as shown to clients. Never includes SMTP credentials. */
@@ -83,6 +85,62 @@ export interface EmailRow {
   sentAt: string | null;
   lastError: string | null;
   previewUrl: string | null;
+  /** When the row last changed. A failed email has no `sentAt`, so this is when it failed. */
+  updatedAt: string;
+  /** The first words of the body on one line, for the list ("subject - preview"). */
+  bodyPreview: string;
+}
+
+/** `GET /api/emails/counts`. The Scheduled tab shows scheduled + deferred + sending. */
+export interface EmailCounts {
+  scheduled: number;
+  sent: number;
+  failed: number;
+}
+
+export type TimelineKind = 'scheduled' | 'deferred' | 'sending' | 'sent' | 'failed';
+
+/** One step in an email's life, rebuilt from the row (there is no event table). */
+export interface TimelineEvent {
+  kind: TimelineKind;
+  /** When it happened (or, for `scheduled`, when the send was planned for). */
+  at: string;
+  /** `deferred` only: the time it was planned for before the hourly limit moved it. */
+  from?: string;
+  /** `failed` only: the SMTP error. */
+  detail?: string;
+}
+
+/** `GET /api/emails/:id`. */
+export interface EmailDetail extends EmailRow {
+  body: string;
+  attempts: number;
+  senderLabel: string;
+  createdAt: string;
+  timeline: TimelineEvent[];
+}
+
+/**
+ * Matched text from a search, as HTML: the text is escaped and each match is wrapped in
+ * `<mark>…</mark>`, so it is safe to render as HTML. A field is absent when it did not match.
+ */
+export interface SearchHighlights {
+  recipient?: string;
+  subject?: string;
+  body?: string;
+}
+
+export interface SearchHit extends EmailRow {
+  highlights: SearchHighlights;
+}
+
+/** GET /api/emails/search. Pages start at 1. */
+export interface SearchResponse {
+  items: SearchHit[];
+  total: number;
+  page: number;
+  size: number;
+  totalPages: number;
 }
 
 export interface Paginated<T> {

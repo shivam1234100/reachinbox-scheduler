@@ -1,3 +1,60 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
-/* Phase 6: design tokens from design/tokens.md go in an @theme block here. */
+/* Every value comes from design/tokens.md (measured from the Figma screenshots). */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-primary: #4aa34c;
+  --color-primary-dark: #2f7a33;
+  --color-primary-tint: #e8f6ec;
+
+  --color-ink: #111827;
+  --color-ink-body: #202838;
+  --color-ink-soft: #4c5463;
+  --color-muted: #6c7180;
+  --color-faint: #9ba0ad;
+  --color-placeholder: #a1a1a1;
+  --color-icon: #888888;
+  --color-icon-light: #ccd0d7;
+
+  --color-field: #f5f7f5;
+  --color-field-neutral: #f5f5f5;
+  --color-editor: #fafafa;
+  --color-line: #e5e7ea;
+  --color-line-popover: #e5e5e5;
+  --color-divider: #f3f4f6;
+  --color-section: #b6b6b6;
+  --color-avatar: #5bc660;
+  --color-quote: #fefcea;
+  --color-quote-bar: #f5c944;
+
+  /* Status pills: Scheduled and Sent are measured. The others reuse the palette (see tokens.md). */
+  --color-wait-bg: #fcedd7;
+  --color-wait-border: #f9d8ad;
+  --color-wait-text: #ba411d;
+  --color-done-bg: #f3f4f6;
+  --color-done-border: #e5e7ea;
+  --color-done-text: #616975;
+  --color-fail-bg: #fee2e2;
+  --color-fail-border: #fecaca;
+  --color-fail-text: #b91c1c;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+  body {
+    background: #fff;
+    color: var(--color-ink);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Matches that matched search text. Subtle, so a highlighted row stays readable. */
+  mark {
+    background: #fff3b0;
+    color: inherit;
+    border-radius: 2px;
+  }
+}

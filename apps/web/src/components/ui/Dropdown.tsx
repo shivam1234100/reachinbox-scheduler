@@ -18,12 +18,30 @@ interface DropdownProps {
   label: ReactNode;
   /** Accessible name for the trigger, when the label alone is not enough. */
   ariaLabel?: string;
+  /** Replaces the default bordered-button look of the trigger. */
+  triggerClassName?: string;
+  /** Replaces the default chevron, or removes it with `null`. */
+  chevron?: ReactNode;
+  /** Which edge of the trigger the menu lines up with. */
+  align?: 'left' | 'right';
   className?: string;
   children: ReactNode;
 }
 
+const defaultTrigger =
+  'inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-white px-3 ' +
+  'text-sm font-medium text-ink hover:bg-field';
+
 /** A small menu button. Closes on outside click, on Escape, and after an item is chosen. */
-export function Dropdown({ label, ariaLabel, className, children }: DropdownProps) {
+export function Dropdown({
+  label,
+  ariaLabel,
+  triggerClassName,
+  chevron,
+  align = 'right',
+  className,
+  children,
+}: DropdownProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -45,7 +63,7 @@ export function Dropdown({ label, ariaLabel, className, children }: DropdownProp
   }, [open]);
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className={cn('relative', className)}>
       <button
         type="button"
         aria-haspopup="menu"
@@ -54,20 +72,25 @@ export function Dropdown({ label, ariaLabel, className, children }: DropdownProp
         aria-label={ariaLabel}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3',
-          'text-sm font-medium text-slate-800 hover:bg-slate-50',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600',
-          className,
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          triggerClassName ?? defaultTrigger,
         )}
       >
         {label}
-        <ChevronDown className="size-4 text-slate-400" aria-hidden />
+        {chevron === undefined ? (
+          <ChevronDown className="size-4 text-faint" aria-hidden />
+        ) : (
+          chevron
+        )}
       </button>
       {open && (
         <div
           id={menuId}
           role="menu"
-          className="absolute right-0 z-20 mt-2 min-w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+          className={cn(
+            'absolute z-20 mt-2 min-w-48 rounded-xl border border-line-popover bg-white p-1 shadow-lg',
+            align === 'right' ? 'right-0' : 'left-0',
+          )}
         >
           <CloseContext.Provider value={() => setOpen(false)}>{children}</CloseContext.Provider>
         </div>
@@ -92,8 +115,8 @@ export function DropdownItem({
         onClick?.(event);
       }}
       className={cn(
-        'flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700',
-        'hover:bg-slate-100 disabled:opacity-60',
+        'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink',
+        'hover:bg-field disabled:opacity-60',
         className,
       )}
       {...props}

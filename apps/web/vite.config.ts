@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         // The SPA only calls relative /api URLs. The session cookie rides along (cookies ignore ports).
         '/api': { target: `http://localhost:${API_PORT || 4000}` },
+        // The "Queue dashboard" link opens Bull Board, which the API serves under /admin.
+        '/admin': { target: `http://localhost:${API_PORT || 4000}` },
       },
     },
   };

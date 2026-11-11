@@ -28,6 +28,11 @@ export default defineConfig({
       DATABASE_URL: TEST_DATABASE_URL,
       REDIS_URL: 'redis://localhost:6379',
       ELASTICSEARCH_URL: 'http://localhost:9200',
+      // Its own index, so tests never touch the development one.
+      ES_EMAILS_INDEX: 'emails-test',
+      SEARCH_JOB_ATTEMPTS: '6',
+      SEARCH_JOB_BACKOFF_MS: '100',
+      SEARCH_JOB_BACKOFF_MAX_MS: '400',
       GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
       GOOGLE_REDIRECT_URI: 'http://localhost:4000/api/auth/google/callback',

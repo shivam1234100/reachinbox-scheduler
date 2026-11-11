@@ -10,6 +10,7 @@ import { effectiveGapMs } from '../src/modules/campaigns/planner.js';
 import { createCampaign } from '../src/modules/campaigns/service.js';
 import { listActiveSenders } from '../src/modules/senders/repo.js';
 import { closeQueues, getEmailQueue } from '../src/queues/emailQueue.js';
+import { closeSearchQueue } from '../src/queues/searchQueue.js';
 
 /**
  * npm run load:test -- --count 1000 --sender rotate --start-in 30s --user-email you@gmail.com
@@ -121,6 +122,8 @@ try {
   console.error(`load:test failed: ${describeError(err)}`);
   process.exitCode = 1;
 } finally {
+  // Every connection must be closed, or node never exits (the search queue is opened by createCampaign).
   await closeQueues();
+  await closeSearchQueue();
   await pool.end();
 }

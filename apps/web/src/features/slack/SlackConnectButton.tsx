@@ -13,7 +13,7 @@ export function SlackConnectButton() {
 
   if (status.isPending) {
     return (
-      <span className="inline-flex h-9 items-center gap-2 px-3 text-sm text-slate-400">
+      <span className="inline-flex h-9 items-center gap-2 px-3 text-sm text-faint">
         <Spinner className="size-4" label="Checking Slack" />
         Slack
       </span>
@@ -21,7 +21,7 @@ export function SlackConnectButton() {
   }
   if (status.isError) {
     return (
-      <span className="text-sm text-slate-400" title={status.error.message}>
+      <span className="text-sm text-faint" title={status.error.message}>
         Slack unavailable
       </span>
     );
@@ -53,15 +53,16 @@ export function SlackConnectButton() {
 
   return (
     <Dropdown
+      align="left"
       ariaLabel={`Slack connected to ${slack.channel}`}
       label={
         <>
-          <Check className="size-4 text-emerald-600" aria-hidden />
+          <Check className="size-4 text-primary" aria-hidden />
           <span>{slack.channel}</span>
         </>
       }
     >
-      <p className="px-3 py-2 text-xs text-slate-500">
+      <p className="px-3 py-2 text-xs text-muted">
         Alerts go to {slack.channel} in {slack.teamName}
       </p>
       <DropdownItem disabled={test.isPending} onClick={() => test.mutate()}>

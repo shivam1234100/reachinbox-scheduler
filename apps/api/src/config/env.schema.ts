@@ -55,6 +55,8 @@ export const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   ELASTICSEARCH_URL: httpUrl,
   ES_EMAILS_INDEX: z.string().min(1).default('emails'),
+  /** How long one Elasticsearch request may take before it counts as failed (and is retried). */
+  ES_REQUEST_TIMEOUT_MS: positiveInt.default(10_000),
 
   // Google OAuth (R3). Required: Google login is the only way into the app.
   GOOGLE_CLIENT_ID: z.string().min(1),
@@ -79,6 +81,22 @@ export const envSchema = z.object({
   // Slack alert delivery (the notifications queue): attempts and exponential backoff
   NOTIFICATION_JOB_ATTEMPTS: positiveInt.default(5),
   NOTIFICATION_JOB_BACKOFF_MS: nonNegativeInt.default(5_000),
+
+  // Search: the search-index queue keeps Elasticsearch in sync, and GET /api/emails/search reads it.
+  // Retries back off exponentially up to the cap, so a long Elasticsearch outage still catches up.
+  SEARCH_JOB_ATTEMPTS: positiveInt.default(50),
+  SEARCH_JOB_BACKOFF_MS: positiveInt.default(2_000),
+  SEARCH_JOB_BACKOFF_MAX_MS: positiveInt.default(60_000),
+  SEARCH_WORKER_CONCURRENCY: positiveInt.default(2),
+  SEARCH_DEFAULT_PAGE_SIZE: positiveInt.default(20),
+  SEARCH_MAX_PAGE_SIZE: positiveInt.default(100),
+  SEARCH_MAX_QUERY_LENGTH: positiveInt.default(200),
+  /** page x size may not pass this. It is Elasticsearch's own default index.max_result_window. */
+  SEARCH_MAX_RESULTS: positiveInt.default(10_000),
+
+  // The Scheduled and Sent lists (cursor paging)
+  LIST_DEFAULT_PAGE_SIZE: positiveInt.default(25),
+  LIST_MAX_PAGE_SIZE: positiveInt.default(100),
 
   // Bull Board
   BULL_BOARD_PATH: z
