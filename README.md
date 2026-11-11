@@ -1,6 +1,6 @@
 # ReachInbox Email Job Scheduler
 
-> Demo video: _link added at submission_
+> 
 
 A full-stack email job scheduler. An Express API accepts scheduling requests and stores them in
 Postgres. BullMQ delayed jobs in Redis fire each email at its scheduled time (no cron anywhere),
