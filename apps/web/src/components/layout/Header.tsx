@@ -1,4 +1,5 @@
 import { Mail } from 'lucide-react';
+import { SlackConnectButton } from '../../features/slack/SlackConnectButton';
 import { UserMenu } from './UserMenu';
 
 export function Header() {
@@ -9,7 +10,10 @@ export function Header() {
           <Mail className="size-5 text-indigo-600" aria-hidden />
           ReachInbox
         </div>
-        <UserMenu />
+        <div className="flex items-center gap-4">
+          <SlackConnectButton />
+          <UserMenu />
+        </div>
       </div>
     </header>
   );

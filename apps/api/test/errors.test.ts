@@ -22,6 +22,20 @@ describe('describeError', () => {
     );
   });
 
+  it("shows the database's reason for a failed drizzle query, not the SQL and parameters", () => {
+    const pgError = Object.assign(
+      new Error('duplicate key value violates unique constraint "senders_email_unique"'),
+      { code: '23505' },
+    );
+    const wrapped = new Error('Failed query: insert into "senders" ... params: a,b,secret-value', {
+      cause: pgError,
+    });
+    const text = describeError(wrapped);
+    expect(text).toContain('senders_email_unique');
+    expect(text).not.toContain('secret-value');
+    expect(text).not.toContain('insert into');
+  });
+
   it('stringifies non-errors', () => {
     expect(describeError('boom')).toBe('boom');
   });

@@ -31,6 +31,21 @@ export const envSchema = z.object({
     .string()
     .refine(isAes256Key, 'must be base64 that decodes to 32 bytes (openssl rand -base64 32)'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  /** Largest JSON body the API accepts. A full 10,000-recipient campaign is well under 1 MB. */
+  REQUEST_BODY_LIMIT: z
+    .string()
+    .regex(/^\d+(kb|mb)$/i, 'must look like 5mb or 512kb')
+    .default('5mb'),
+  /** Prefix for every application key in Redis (sent markers, rate-limit counters, locks). */
+  REDIS_KEY_PREFIX: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/, 'may only contain letters, digits, - and _')
+    .default('ri'),
+  /** BullMQ key prefix. Tests use a different one so they never touch the dev queues. */
+  QUEUE_PREFIX: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/, 'may only contain letters, digits, - and _')
+    .default('bull'),
   SHUTDOWN_TIMEOUT_MS: positiveInt.default(30_000),
   HEALTH_CHECK_TIMEOUT_MS: positiveInt.default(2_000),
 
@@ -61,6 +76,9 @@ export const envSchema = z.object({
   EMAIL_JOB_ATTEMPTS: positiveInt.default(3),
   EMAIL_JOB_BACKOFF_MS: nonNegativeInt.default(5_000),
   MAX_RECIPIENTS_PER_CAMPAIGN: positiveInt.default(10_000),
+  // Slack alert delivery (the notifications queue): attempts and exponential backoff
+  NOTIFICATION_JOB_ATTEMPTS: positiveInt.default(5),
+  NOTIFICATION_JOB_BACKOFF_MS: nonNegativeInt.default(5_000),
 
   // Bull Board
   BULL_BOARD_PATH: z
@@ -70,6 +88,27 @@ export const envSchema = z.object({
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+export interface SlackConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  scopes: string;
+}
+
+/**
+ * Slack is configured only when all three values are present. An unfilled placeholder in the
+ * redirect URL counts as absent, so a fresh checkout shows "not configured" instead of crashing.
+ */
+export function slackConfigFrom(env: Env): SlackConfig | null {
+  if (!env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET || !env.SLACK_REDIRECT_URI) return null;
+  return {
+    clientId: env.SLACK_CLIENT_ID,
+    clientSecret: env.SLACK_CLIENT_SECRET,
+    redirectUri: env.SLACK_REDIRECT_URI,
+    scopes: env.SLACK_SCOPES,
+  };
+}
 
 /** Thrown when the environment is invalid. The message names variables, never their values. */
 export class EnvError extends Error {

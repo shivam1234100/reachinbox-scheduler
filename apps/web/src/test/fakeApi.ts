@@ -19,11 +19,26 @@ export const noContent = (): Response => new Response(null, { status: 204 });
 export const apiError = (status: number, code: string, message: string): Response =>
   json(status, { error: { code, message } });
 
+/** Slack status as the API reports it before anyone connects. */
+export const SLACK_NOT_CONNECTED = {
+  configured: true,
+  connected: false,
+  teamName: null,
+  channel: null,
+  connectedAt: null,
+};
+
+/** Every signed-in page asks for the Slack status, so tests get a quiet default for it. */
+const defaultHandlers: Record<string, Handler> = {
+  'GET /api/integrations/slack': () => json(200, SLACK_NOT_CONNECTED),
+};
+
 /**
  * Replaces fetch with a stub of OUR OWN API, keyed `"METHOD /api/path"`. Any request without a
  * handler fails the test loudly. This does not mock Google: no test follows the Google redirect.
  */
-export function stubApi(handlers: Record<string, Handler>) {
+export function stubApi(overrides: Record<string, Handler>) {
+  const handlers = { ...defaultHandlers, ...overrides };
   const calls: RecordedCall[] = [];
   vi.stubGlobal(
     'fetch',

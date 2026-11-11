@@ -2,9 +2,16 @@ import { env } from './config/env.js';
 import { pool } from './db/client.js';
 import { describeError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
+import { createMailer } from './lib/mailer.js';
 import { closeRedis, redis } from './lib/redis.js';
 import { registerShutdown } from './lib/shutdown.js';
 import { withTimeout } from './lib/timeout.js';
+import { enqueueRateLimitAlert } from './modules/slack/notifier.js';
+import { closeQueues } from './queues/emailQueue.js';
+import { closeNotificationQueue } from './queues/notificationQueue.js';
+import { createEmailWorker } from './workers/email.worker.js';
+import { createNotificationWorker } from './workers/notification.worker.js';
+import { reconcile } from './workers/reconcile.js';
 
 /** The worker is useless without Redis and Postgres, so it fails fast with a clear message. */
 async function assertDependencies(): Promise<void> {
@@ -28,17 +35,34 @@ async function assertDependencies(): Promise<void> {
 async function main(): Promise<void> {
   await assertDependencies();
 
-  // Closers run in order. Phase 2 registers the BullMQ workers first so that in-flight jobs
-  // finish before the connections below are closed.
+  // Once, on boot (not on a timer): make sure every email that still has to go out has a live job,
+  // before the worker starts taking jobs. Overdue jobs then run straight away, in order.
+  await reconcile({ redis });
+
+  const mailer = createMailer();
+  const notificationWorker = createNotificationWorker();
+  const emailWorker = createEmailWorker({
+    redis,
+    mailer,
+    // The moment a window fills or an email is deferred: queue ONE Slack alert for that window.
+    onLimitReached: async (info) => void (await enqueueRateLimitAlert(redis, info)),
+  });
+
+  // Closers run in order: stop taking jobs and let the running ones finish, then close the
+  // SMTP pools and the connections the jobs were using.
   registerShutdown('worker', [
+    { name: 'email worker', close: () => emailWorker.close() },
+    { name: 'notification worker', close: () => notificationWorker.close() },
+    { name: 'smtp pools', close: () => mailer.close() },
+    { name: 'queues', close: closeQueues },
+    { name: 'notification queue', close: closeNotificationQueue },
     { name: 'postgres', close: () => pool.end() },
     { name: 'redis', close: () => closeRedis(redis) },
   ]);
 
-  // The open Redis connection keeps this process alive until the workers exist.
   logger.info(
-    { concurrency: env.WORKER_CONCURRENCY },
-    'worker ready, no processors registered yet (added in Phase 2)',
+    { concurrency: env.WORKER_CONCURRENCY, queuePrefix: env.QUEUE_PREFIX },
+    'worker ready: email-send, notifications',
   );
 }
 

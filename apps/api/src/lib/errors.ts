@@ -28,6 +28,11 @@ export const validationError = (details: unknown, message = 'Invalid request'): 
  */
 export function describeError(err: unknown): string {
   if (err instanceof AggregateError && err.errors.length > 0) return describeError(err.errors[0]);
+  // drizzle wraps database errors as "Failed query: <sql> params: <values>" and puts the real
+  // reason (for example a unique violation) in `cause`. The SQL and values are noise, or worse.
+  if (err instanceof Error && err.message.startsWith('Failed query:') && err.cause) {
+    return describeError(err.cause);
+  }
   if (err instanceof Error) {
     const code = (err as NodeJS.ErrnoException).code;
     if (!err.message) return code ?? err.name;

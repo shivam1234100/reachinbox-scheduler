@@ -4,16 +4,10 @@ import { describeError } from './errors.js';
 import { logger } from './logger.js';
 
 /**
- * Client for application commands (counters, markers, Lua scripts).
- * BullMQ gets its own connections in queues/connection.ts and never shares this one.
+ * ioredis emits an error on every failed reconnect attempt. Warn once per outage, log the
+ * retries at debug level, and say so when the connection comes back.
  */
-export function createRedis(name: string): Redis {
-  const client = new Redis(env.REDIS_URL, {
-    connectionName: name,
-    lazyConnect: true, // connect on first command, so importing this module opens no socket
-    maxRetriesPerRequest: 3,
-  });
-  // ioredis emits an error on every failed reconnect attempt. Warn once per outage, then go quiet.
+export function attachErrorLogging(client: Redis, name: string): void {
   let failing = false;
   client.on('error', (err) => {
     const reason = describeError(err);
@@ -28,6 +22,19 @@ export function createRedis(name: string): Redis {
     if (failing) logger.info({ client: name }, 'redis connection restored');
     failing = false;
   });
+}
+
+/**
+ * Client for application commands (counters, markers, Lua scripts).
+ * BullMQ gets its own connections (queues/connection.ts) and never shares this one.
+ */
+export function createRedis(name: string): Redis {
+  const client = new Redis(env.REDIS_URL, {
+    connectionName: name,
+    lazyConnect: true, // connect on first command, so importing this module opens no socket
+    maxRetriesPerRequest: 3,
+  });
+  attachErrorLogging(client, name);
   return client;
 }
 

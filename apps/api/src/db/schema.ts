@@ -166,3 +166,8 @@ export const notificationLog = pgTable('notification_log', {
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
+export type Sender = typeof senders.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type Email = typeof emails.$inferSelect;
+export type SlackConnection = typeof slackConnections.$inferSelect;
+export type NotificationLogRow = typeof notificationLog.$inferSelect;
