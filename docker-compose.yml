@@ -1,0 +1,59 @@
+name: reachinbox-scheduler
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: reachinbox
+      POSTGRES_PASSWORD: reachinbox
+      POSTGRES_DB: reachinbox
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates the reachinbox_test database on first start (empty volume only).
+      - ./infra/initdb:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U reachinbox']
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    # AOF persistence so delayed jobs survive a Redis restart. BullMQ requires noeviction.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 20
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.4 # any 9.x; the client must be @elastic/elasticsearch@9
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false # local development only
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - '9200:9200'
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -s localhost:9200/_cluster/health | grep -vq red']
+      interval: 10s
+      retries: 30
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  esdata: {}

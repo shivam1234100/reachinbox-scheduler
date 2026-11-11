@@ -1,0 +1,47 @@
+{
+  "name": "reachinbox-scheduler",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Email job scheduler: Express, BullMQ, Redis, Postgres, Elasticsearch and a React dashboard",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "prepare": "npm run build:shared",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "db:generate": "npm run db:generate -w @reachinbox/api",
+    "db:migrate": "npm run db:migrate -w @reachinbox/api",
+    "dev": "concurrently -n shared,api,worker,web -c gray,blue,magenta,green \"npm:dev:shared\" \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:shared": "npm run dev -w @reachinbox/shared",
+    "dev:api": "npm run dev -w @reachinbox/api",
+    "dev:worker": "npm run dev:worker -w @reachinbox/api",
+    "dev:web": "npm run dev -w @reachinbox/web",
+    "build:shared": "npm run build -w @reachinbox/shared",
+    "build": "npm run build:shared && npm run build -w @reachinbox/api && npm run build -w @reachinbox/web",
+    "start:api": "npm run start -w @reachinbox/api",
+    "start:worker": "npm run start:worker -w @reachinbox/api",
+    "typecheck": "npm run build:shared && npm run typecheck -w @reachinbox/api && npm run typecheck -w @reachinbox/web",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.2",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.9.10",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.72.2"
+  }
+}
