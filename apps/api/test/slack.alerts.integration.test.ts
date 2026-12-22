@@ -119,23 +119,20 @@ const skippedCount = async () =>
   (await db.select().from(notificationLog).where(eq(notificationLog.userId, userId))).filter(
     (l) => l.error === 'skipped: slack not connected',
   ).length;
-const windowOf = (request: WebhookStub['requests'][number]): string => {
-  const text = JSON.stringify(request.body);
-  return /Window:\*[^"]*?<!date\^(\d+)\^/.exec(text)![1]!;
-};
+/** The time buckets (now / window length) in which the limit was hit. One alert per bucket. */
+const bucketsHit = (list: typeof triggers) => new Set(list.map((t) => t.window));
 
 describe('Slack alerts with real workers', () => {
   it('1. sends exactly one alert per window while Slack is connected', async () => {
     const campaignId = await runBatch();
     await waitForAlertsToSettle();
 
-    // Several windows hit the limit, and every one produced exactly one message.
-    const windows = stub.requests.map(windowOf);
-    expect(windows.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(windows).size).toBe(windows.length); // never two alerts for one window
-    // The limit was hit MANY more times than alerts were sent: the extra hits were suppressed.
-    expect(triggers.length).toBeGreaterThan(windows.length);
-    expect(new Set(triggers.map((t) => t.window)).size).toBe(windows.length); // one alert per hit window
+    // The limit was hit in several time buckets, and every bucket produced exactly one message.
+    const alerts = stub.requests.length;
+    expect(alerts).toBeGreaterThanOrEqual(2);
+    expect(bucketsHit(triggers).size).toBe(alerts);
+    // The limit was hit MORE times than alerts were sent: the extra hits were suppressed.
+    expect(triggers.length).toBeGreaterThan(alerts);
 
     // The content is the spec's alert for a campaign limit, with the live backlog.
     const text = JSON.stringify(stub.requests[0]!.body);
@@ -145,7 +142,8 @@ describe('Slack alerts with real workers', () => {
     expect(text).toMatch(/\d+ emails of this campaign are still pending/);
 
     const log = await db.select().from(notificationLog).where(eq(notificationLog.userId, userId));
-    expect(log.filter((l) => l.delivered)).toHaveLength(windows.length);
+    expect(log.filter((l) => l.delivered)).toHaveLength(alerts);
+    expect(new Set(log.map((l) => l.windowKey)).size).toBe(log.length); // never two per bucket
     expect(log.every((l) => l.windowKey.includes(campaignId))).toBe(true);
   }, 90_000);
 
@@ -168,6 +166,7 @@ describe('Slack alerts with real workers', () => {
 
   it('3. after reconnecting, alerts work again with no restart', async () => {
     const before = stub.requests.length;
+    const triggersBefore = triggers.length;
     await connectSlack(userId, stub.url, { channel: '#reconnected' }); // the OAuth callback does this
 
     await runBatch();
@@ -175,8 +174,7 @@ describe('Slack alerts with real workers', () => {
 
     const fresh = stub.requests.slice(before);
     expect(fresh.length).toBeGreaterThanOrEqual(2);
-    const windows = fresh.map(windowOf);
-    expect(new Set(windows).size).toBe(windows.length);
+    expect(bucketsHit(triggers.slice(triggersBefore)).size).toBe(fresh.length);
     expect(env.RATE_LIMIT_WINDOW_SECONDS).toBe(4); // (windows really were short in this test)
   }, 90_000);
 });

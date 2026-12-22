@@ -18,6 +18,8 @@ function describe(event: TimelineEvent): string {
       return `Sent ${at}`;
     case 'failed':
       return `Failed ${at}${event.detail ? `: ${event.detail}` : ''}`;
+    case 'uncertain':
+      return `Delivery unconfirmed ${at}${event.detail ? `: ${event.detail}` : ''}`;
   }
 }
 
@@ -80,12 +82,12 @@ export function EmailDetail({ email }: { email: EmailDetailData }) {
                   <span
                     aria-hidden
                     className={
-                      event.kind === 'failed'
+                      event.kind === 'failed' || event.kind === 'uncertain'
                         ? 'mt-0.5 flex size-4 items-center justify-center rounded-full bg-fail-bg text-fail-text'
                         : 'mt-0.5 flex size-4 items-center justify-center rounded-full bg-primary-tint text-primary'
                     }
                   >
-                    {event.kind === 'failed' ? (
+                    {event.kind === 'failed' || event.kind === 'uncertain' ? (
                       <X className="size-3" />
                     ) : (
                       <Check className="size-3" />
@@ -96,7 +98,7 @@ export function EmailDetail({ email }: { email: EmailDetailData }) {
               ))}
             </ol>
 
-            {email.lastError && email.status !== 'failed' && (
+            {email.lastError && email.status !== 'failed' && email.status !== 'uncertain' && (
               <p className="mt-4 rounded-lg bg-wait-bg px-3 py-2 text-xs text-wait-text">
                 Last attempt failed and will be retried: {email.lastError}
               </p>

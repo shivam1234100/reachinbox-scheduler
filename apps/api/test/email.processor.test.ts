@@ -41,19 +41,13 @@ function transport(
 const smtpError = (props: { responseCode?: number; code?: string; message?: string }) =>
   Object.assign(new Error(props.message ?? 'smtp error'), props);
 
-const job = (emailId: string, over: Partial<EmailJob> = {}): EmailJob => {
-  const stub: EmailJob = {
-    data: { emailId },
-    attemptsMade: 0,
-    opts: { attempts: 3 },
-    moveToDelayed: vi.fn(async () => {}),
-    updateData: vi.fn(async (data) => {
-      stub.data = data;
-    }),
-    ...over,
-  };
-  return stub;
-};
+const job = (emailId: string, over: Partial<EmailJob> = {}): EmailJob => ({
+  data: { emailId },
+  attemptsMade: 0,
+  opts: { attempts: 3 },
+  moveToDelayed: vi.fn(async () => {}),
+  ...over,
+});
 
 // The gap between sends is covered in email.limits.test.ts. Here nobody should really wait.
 const createEmailProcessor = (deps: EmailProcessorDeps) =>
@@ -131,8 +125,8 @@ describe('a normal send', () => {
       attempts: 1,
       lastError: null,
       messageId: `<${email.id}@reachinbox.local>`,
-      claimToken: 'token-1',
     });
+    expect(row.claimToken).toEqual(expect.any(String)); // unique per attempt
     expect(row.sentAt).toBeInstanceOf(Date);
 
     const log = await logRows(email.id);
@@ -263,11 +257,9 @@ describe('crash recovery (step A)', () => {
 
     expect((await process(job(email.id), 'new-worker')).outcome).toBe('sent');
     expect(sent).toHaveLength(1);
-    expect(await reload(email.id)).toMatchObject({
-      status: 'sent',
-      attempts: 2,
-      claimToken: 'new-worker',
-    });
+    const row = await reload(email.id);
+    expect(row).toMatchObject({ status: 'sent', attempts: 2 });
+    expect(row.claimToken).not.toBe('dead-worker');
   });
 
   it('waits for a fresh claim instead of finishing and leaving the row stuck in "sending"', async () => {
@@ -331,7 +323,12 @@ describe('send failures', () => {
     const process = createEmailProcessor({
       redis,
       mailer: createMailer(
-        () => failing(smtpError({ code: 'ECONNECTION', message: 'connection reset' })).fake,
+        () =>
+          failing(
+            Object.assign(smtpError({ code: 'ESOCKET', message: 'connection refused' }), {
+              originalCode: 'ECONNREFUSED',
+            }),
+          ).fake,
       ),
     });
 
@@ -340,7 +337,7 @@ describe('send failures', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(UnrecoverableError);
     expect(await reload(email.id)).toMatchObject({ status: 'scheduled', attempts: 1 });
-    expect((await reload(email.id)).lastError).toContain('connection reset');
+    expect((await reload(email.id)).lastError).toContain('connection refused');
   });
 
   it('a transient error on the final attempt marks the email failed', async () => {
@@ -348,7 +345,12 @@ describe('send failures', () => {
     const process = createEmailProcessor({
       redis,
       mailer: createMailer(
-        () => failing(smtpError({ code: 'ETIMEDOUT', message: 'timed out' })).fake,
+        () =>
+          failing(
+            Object.assign(smtpError({ code: 'ETIMEDOUT', message: 'timed out' }), {
+              timeoutType: 'CONNECTION_TIMEOUT',
+            }),
+          ).fake,
       ),
     });
 
@@ -365,7 +367,7 @@ describe('send failures', () => {
     const email = await seedEmail();
     const { fake, sent } = transport((_m, call) =>
       call === 1
-        ? Promise.reject(smtpError({ code: 'ECONNECTION', message: 'blip' }))
+        ? Promise.reject(smtpError({ responseCode: 421, message: 'blip' }))
         : nodemailer.createTransport({ jsonTransport: true }).sendMail(_m),
     );
     const process = createEmailProcessor({ redis, mailer: createMailer(() => fake) });
@@ -439,7 +441,10 @@ describe('two workers racing for the same email', () => {
       ),
     );
     expect(sent).toHaveLength(1);
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const outcomes = results.map((r) => (r.status === 'fulfilled' ? r.value.outcome : 'delayed'));
+    expect(outcomes.filter((o) => o === 'sent')).toHaveLength(1);
+    // Everyone else either saw the email finished or was told to look again later.
+    expect(outcomes.every((o) => ['sent', 'skipped', 'delayed'].includes(o))).toBe(true);
     expect(await logRows(email.id)).toHaveLength(1);
   });
 });

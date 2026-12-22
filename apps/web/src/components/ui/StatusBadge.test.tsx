@@ -21,6 +21,7 @@ describe('StatusBadge', () => {
   it.each<[EmailStatus, string]>([
     ['sent', 'Sent'],
     ['failed', 'Failed'],
+    ['uncertain', 'Unconfirmed'],
     ['sending', 'Sending'],
     ['deferred', 'Deferred'],
     ['scheduled', 'Scheduled'],

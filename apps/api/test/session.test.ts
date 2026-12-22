@@ -4,11 +4,23 @@ import { describe, expect, it } from 'vitest';
 import { SESSION_TTL_SECONDS, signSession, verifySession } from '../src/modules/auth/session.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const claims = () => ({ userId: randomUUID(), sessionId: randomUUID() });
 
 describe('session tokens', () => {
-  it('round-trips a user id', async () => {
-    const userId = randomUUID();
-    expect(await verifySession(await signSession(userId))).toBe(userId);
+  it('round-trips the user id and the session id', async () => {
+    const c = claims();
+    expect(await verifySession(await signSession(c))).toEqual(c);
+  });
+
+  it('rejects a token without a session id (issued before sessions were revocable)', async () => {
+    const secret = new TextEncoder().encode(process.env.SESSION_SECRET);
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(randomUUID())
+      .setIssuer('reachinbox-scheduler')
+      .setExpirationTime('1h')
+      .sign(secret);
+    expect(await verifySession(token)).toBeNull();
   });
 
   it('lasts 7 days', () => {
@@ -17,13 +29,13 @@ describe('session tokens', () => {
 
   it('rejects an expired token', async () => {
     const issued = new Date(Date.now() - 8 * DAY_MS);
-    expect(await verifySession(await signSession(randomUUID(), issued))).toBeNull();
+    expect(await verifySession(await signSession(claims(), issued))).toBeNull();
   });
 
   it('accepts a token that is still inside the 7 days', async () => {
-    const userId = randomUUID();
+    const c = claims();
     const issued = new Date(Date.now() - 6 * DAY_MS);
-    expect(await verifySession(await signSession(userId, issued))).toBe(userId);
+    expect(await verifySession(await signSession(c, issued))).toEqual(c);
   });
 
   it('rejects a token signed with a different secret', async () => {
@@ -48,12 +60,19 @@ describe('session tokens', () => {
   });
 
   it('rejects a subject that is not a UUID', async () => {
-    expect(await verifySession(await signSession('not-a-uuid'))).toBeNull();
+    expect(
+      await verifySession(await signSession({ userId: 'not-a-uuid', sessionId: randomUUID() })),
+    ).toBeNull();
+    expect(
+      await verifySession(await signSession({ userId: randomUUID(), sessionId: 'nope' })),
+    ).toBeNull();
   });
 
   it('rejects a tampered payload', async () => {
-    const [header, , signature] = (await signSession(randomUUID())).split('.');
-    const swapped = Buffer.from(JSON.stringify({ sub: randomUUID() })).toString('base64url');
+    const [header, , signature] = (await signSession(claims())).split('.');
+    const swapped = Buffer.from(JSON.stringify({ sub: randomUUID(), sid: randomUUID() })).toString(
+      'base64url',
+    );
     expect(await verifySession(`${header}.${swapped}.${signature}`)).toBeNull();
   });
 

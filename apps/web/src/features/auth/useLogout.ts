@@ -5,7 +5,10 @@ import { isUnauthorized } from '../../api/client';
 import { api } from '../../api/endpoints';
 import { meQueryKey } from './meQuery';
 
-/** POST logout, clear the query cache, go to /login. */
+/**
+ * POST logout, clear the query cache, go to /login. `mutate(true)` logs out of every device
+ * (all sessions are revoked on the server).
+ */
 export function useLogout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -17,7 +20,7 @@ export function useLogout() {
   };
 
   return useMutation({
-    mutationFn: api.logout,
+    mutationFn: (everywhere?: boolean) => (everywhere ? api.logoutAll() : api.logout()),
     onSuccess: signedOut,
     onError: (error) => {
       // A 401 means the session was already gone, which is what logging out wanted anyway.

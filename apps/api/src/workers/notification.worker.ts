@@ -4,10 +4,10 @@ import { describeError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { createNotificationProcessor } from '../modules/slack/notifier.js';
 import { closeRedis, createBullConnection } from '../queues/connection.js';
-import { NOTIFICATION_QUEUE, type RateLimitAlertData } from '../queues/notificationQueue.js';
+import { NOTIFICATION_QUEUE, type NotificationJobData } from '../queues/notificationQueue.js';
 
 export interface NotificationWorkerHandle {
-  worker: Worker<RateLimitAlertData>;
+  worker: Worker<NotificationJobData>;
   close(): Promise<void>;
 }
 
@@ -16,7 +16,7 @@ export function createNotificationWorker(
   deps: Parameters<typeof createNotificationProcessor>[0] = {},
 ): NotificationWorkerHandle {
   const connection = createBullConnection('reachinbox-worker-notifications');
-  const worker = new Worker<RateLimitAlertData>(
+  const worker = new Worker<NotificationJobData>(
     NOTIFICATION_QUEUE,
     createNotificationProcessor(deps),
     {

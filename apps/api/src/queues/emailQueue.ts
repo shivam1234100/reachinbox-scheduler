@@ -7,8 +7,6 @@ export const EMAIL_QUEUE = 'email-send';
 
 export interface EmailJobData {
   emailId: string;
-  /** The rate-limit window this job has reserved a seat in. */
-  reservedWindow?: number;
 }
 
 /** Spec section 8: jobs are processed in chunks of 500 when enqueued in bulk. */

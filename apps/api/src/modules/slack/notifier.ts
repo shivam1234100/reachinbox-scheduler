@@ -9,12 +9,17 @@ import { describeError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import { redisKey } from '../../lib/redisKeys.js';
 import {
+  SLACK_OPS_JOB,
   SLACK_RATE_LIMIT_JOB,
+  SLACK_UNCERTAIN_JOB,
   getNotificationQueue,
+  type NotificationJobData,
+  type OpsAlertData,
   type RateLimitAlertData,
+  type UncertainAlertData,
 } from '../../queues/notificationQueue.js';
-import type { LimitReached } from '../../workers/email.worker.js';
-import { buildRateLimitMessage } from './messages.js';
+import type { DeliveryUncertain, LimitReached } from '../../workers/email.worker.js';
+import { buildOpsMessage, buildRateLimitMessage, buildUncertainMessage } from './messages.js';
 import { findConnection, markRevoked } from './repo.js';
 import {
   SlackDeliveryError,
@@ -90,6 +95,7 @@ export async function enqueueRateLimitAlert(redis: Redis, info: LimitReached): P
     window: info.window,
     limit: info.limit,
     limitKind: info.limitKind,
+    ...(info.resumeAt === undefined ? {} : { resumeAt: info.resumeAt }),
   };
   const scope = alertScope(data);
   const key = redisKey('slack', 'notified', data.userId, scope, String(data.window));
@@ -109,6 +115,41 @@ export async function enqueueRateLimitAlert(redis: Redis, info: LimitReached): P
   return true;
 }
 
+/** One alert per held email (the job id is the email id, so a retry cannot double it). */
+export async function enqueueUncertainAlert(info: DeliveryUncertain): Promise<void> {
+  const data: UncertainAlertData = { ...info };
+  await getNotificationQueue().add(SLACK_UNCERTAIN_JOB, data, {
+    jobId: `slack-uncertain-${info.emailId}`,
+  });
+}
+
+/**
+ * Queues an ops alert for one admin when at least one of `problemKeys` has not been reported to
+ * them in the last `everySeconds`. Each key is remembered separately, so a problem that comes and
+ * goes, or a second problem appearing next to a known one, never floods the channel.
+ * Returns whether an alert was queued.
+ */
+export async function enqueueOpsAlert(
+  redis: Redis,
+  data: OpsAlertData,
+  problemKeys: readonly string[],
+  everySeconds: number,
+): Promise<boolean> {
+  const fresh: string[] = [];
+  for (const problem of problemKeys) {
+    const key = redisKey('ops', 'notified', data.userId, problem);
+    if (await redis.set(key, '1', 'EX', everySeconds, 'NX')) fresh.push(key);
+  }
+  if (fresh.length === 0) return false;
+  try {
+    await getNotificationQueue().add(SLACK_OPS_JOB, data);
+  } catch (err) {
+    await redis.del(...fresh); // nothing was queued, so the next sweep tries again
+    throw err;
+  }
+  return true;
+}
+
 async function countPending(campaignId: string): Promise<number> {
   const [row] = await db
     .select({ total: count() })
@@ -119,23 +160,55 @@ async function countPending(campaignId: string): Promise<number> {
   return row?.total ?? 0;
 }
 
-type AlertJob = Pick<Job<RateLimitAlertData>, 'name' | 'data' | 'attemptsMade' | 'opts'>;
+type AlertJob = Pick<Job<NotificationJobData>, 'name' | 'data' | 'attemptsMade' | 'opts'>;
 
-async function logOutcome(data: RateLimitAlertData, delivered: boolean, error: string | null) {
-  await db.insert(notificationLog).values({
-    userId: data.userId,
-    type: SLACK_RATE_LIMIT_JOB,
-    windowKey: `${alertScope(data)}:${data.window}`,
-    payload: {
-      campaignId: data.campaignId,
-      senderEmail: data.senderEmail,
-      limit: data.limit,
-      limitKind: data.limitKind,
-    },
-    delivered,
-    error,
-  });
+interface LogEntry {
+  userId: string;
+  type: string;
+  windowKey: string;
+  payload: Record<string, unknown>;
 }
+
+function logEntryFor(name: string, data: NotificationJobData): LogEntry {
+  if (name === SLACK_RATE_LIMIT_JOB) {
+    const d = data as RateLimitAlertData;
+    return {
+      userId: d.userId,
+      type: name,
+      windowKey: `${alertScope(d)}:${d.window}`,
+      payload: {
+        campaignId: d.campaignId,
+        senderEmail: d.senderEmail,
+        limit: d.limit,
+        limitKind: d.limitKind,
+      },
+    };
+  }
+  if (name === SLACK_UNCERTAIN_JOB) {
+    const d = data as UncertainAlertData;
+    return { userId: d.userId, type: name, windowKey: d.emailId, payload: { emailId: d.emailId } };
+  }
+  const d = data as OpsAlertData;
+  return { userId: d.userId, type: name, windowKey: d.title, payload: { title: d.title } };
+}
+
+async function logOutcome(entry: LogEntry, delivered: boolean, error: string | null) {
+  await db.insert(notificationLog).values({ ...entry, delivered, error });
+}
+
+async function buildMessageFor(name: string, data: NotificationJobData): Promise<SlackMessage> {
+  if (name === SLACK_RATE_LIMIT_JOB) {
+    const d = data as RateLimitAlertData;
+    return buildRateLimitMessage(d, {
+      pending: await countPending(d.campaignId),
+      windowSeconds: env.RATE_LIMIT_WINDOW_SECONDS,
+    });
+  }
+  if (name === SLACK_UNCERTAIN_JOB) return buildUncertainMessage(data as UncertainAlertData);
+  return buildOpsMessage(data as OpsAlertData);
+}
+
+const KNOWN_JOBS = new Set([SLACK_RATE_LIMIT_JOB, SLACK_UNCERTAIN_JOB, SLACK_OPS_JOB]);
 
 /**
  * The notifications worker. A missing or revoked connection finishes quietly (no crash, no
@@ -144,21 +217,19 @@ async function logOutcome(data: RateLimitAlertData, delivered: boolean, error: s
  */
 export function createNotificationProcessor(deps: DeliverDeps = {}) {
   return async function processNotification(job: AlertJob): Promise<DeliveryResult['status']> {
-    if (job.name !== SLACK_RATE_LIMIT_JOB) {
+    if (!KNOWN_JOBS.has(job.name)) {
       logger.warn({ name: job.name }, 'unknown notification job, ignoring');
       return 'skipped';
     }
     const { data } = job;
+    const entry = logEntryFor(job.name, data);
 
     try {
-      const message = buildRateLimitMessage(data, {
-        pending: await countPending(data.campaignId),
-        windowSeconds: env.RATE_LIMIT_WINDOW_SECONDS,
-      });
+      const message = await buildMessageFor(job.name, data);
       const result = await deliverToUser(data.userId, message, deps);
 
       await logOutcome(
-        data,
+        entry,
         result.status === 'delivered',
         result.status === 'delivered'
           ? null
@@ -170,7 +241,7 @@ export function createNotificationProcessor(deps: DeliverDeps = {}) {
     } catch (err) {
       const attempts = job.opts.attempts ?? 1;
       if (job.attemptsMade + 1 >= attempts) {
-        await logOutcome(data, false, `gave up: ${describeError(err)}`).catch(() => undefined);
+        await logOutcome(entry, false, `gave up: ${describeError(err)}`).catch(() => undefined);
       }
       throw err;
     }

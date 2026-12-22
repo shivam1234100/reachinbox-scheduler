@@ -143,6 +143,22 @@ describe('logout', () => {
     expect(router.state.location.pathname).toBe('/login');
   });
 
+  it('"Log out of all devices" revokes every session on the server and goes to /login', async () => {
+    const api = stubApi({
+      'GET /api/auth/me': () => json(200, ME),
+      'POST /api/auth/logout-all': noContent,
+    });
+    const { router } = renderApp('/scheduled');
+
+    await userEvent.click(await screen.findByRole('button', { name: /account menu/i }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /log out of all devices/i }));
+
+    await screen.findByRole('link', { name: /login with google/i });
+    expect(router.state.location.pathname).toBe('/login');
+    expect(api.count('POST /api/auth/logout-all')).toBe(1);
+    expect(api.count('POST /api/auth/logout')).toBe(0);
+  });
+
   it('stays signed in and tells the user when logout fails for another reason', async () => {
     stubApi({
       'GET /api/auth/me': () => json(200, ME),

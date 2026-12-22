@@ -12,6 +12,9 @@ export function statusTitle(row: ListRow): string | undefined {
     return `Hourly limit reached, moved from ${formatClock(row.originalScheduledAt)} to ${formatClock(row.scheduledAt)}`;
   }
   if (row.status === 'failed') return row.lastError ?? 'Sending failed';
+  if (row.status === 'uncertain') {
+    return row.lastError ?? 'Delivery could not be confirmed. It was not sent again automatically.';
+  }
   if (row.status === 'sending') return 'Being sent right now';
   return undefined;
 }
@@ -25,7 +28,7 @@ function pillTime(row: ListRow): string | undefined {
 
 /** When a finished email went out (or failed), shown at the right edge. */
 const finishedAt = (row: ListRow) =>
-  row.status === 'sent' || row.status === 'failed'
+  row.status === 'sent' || row.status === 'failed' || row.status === 'uncertain'
     ? formatListTime(row.sentAt ?? row.updatedAt)
     : null;
 

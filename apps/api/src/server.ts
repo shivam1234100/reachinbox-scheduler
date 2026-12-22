@@ -9,6 +9,7 @@ import { registerShutdown } from './lib/shutdown.js';
 import { runHealthChecks } from './modules/health/routes.js';
 import { ensureEmailsIndex } from './modules/search/indexAdmin.js';
 import { closeQueues } from './queues/emailQueue.js';
+import { closeMaintenanceQueue } from './queues/maintenanceQueue.js';
 import { closeNotificationQueue } from './queues/notificationQueue.js';
 import { closeSearchQueue } from './queues/searchQueue.js';
 
@@ -52,6 +53,7 @@ registerShutdown('api', [
   { name: 'queues', close: closeQueues },
   { name: 'notification queue', close: closeNotificationQueue },
   { name: 'search queue', close: closeSearchQueue },
+  { name: 'maintenance queue', close: closeMaintenanceQueue },
   { name: 'postgres', close: () => pool.end() },
   { name: 'redis', close: () => closeRedis(redis) },
   { name: 'elasticsearch', close: () => es.close() },

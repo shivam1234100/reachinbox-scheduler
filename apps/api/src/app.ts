@@ -9,6 +9,7 @@ import express, {
   type Response,
 } from 'express';
 import helmet from 'helmet';
+import { timingSafeEqual } from 'node:crypto';
 import { pinoHttp } from 'pino-http';
 import { ZodError } from 'zod';
 import { env } from './config/env.js';
@@ -17,7 +18,8 @@ import { redis } from './lib/redis.js';
 import { AppError, notFound, toErrorBody } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { authRouter } from './modules/auth/routes.js';
-import { requireAuth } from './modules/auth/requireAuth.js';
+import { renderMetrics } from './modules/admin/metrics.js';
+import { requireAdmin, requireAuth } from './modules/auth/requireAuth.js';
 import { campaignsRouter } from './modules/campaigns/routes.js';
 import { emailsRouter } from './modules/emails/routes.js';
 import { configRouter } from './modules/config/routes.js';
@@ -62,20 +64,54 @@ function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunc
   }
 }
 
+/** Runs requireAuth and then requireAdmin, passing any error on. */
+const adminOnly: RequestHandler = async (req, res, next) => {
+  let authed = false;
+  await requireAuth(req, res, () => {
+    authed = true;
+  });
+  if (authed) requireAdmin(req, res, next);
+};
+
 /**
- * Bull Board is a page people open in a browser, so an unauthenticated visit goes to the login
- * page instead of showing a JSON error. API-style requests still get the 401 JSON.
+ * Bull Board is a page people open in a browser, and it can retry, promote and delete jobs, so
+ * only admins get in. In a browser a signed-out visit goes to the login page and a non-admin sees
+ * a short explanation; API-style requests get the usual 401 or 403 JSON.
  */
 const boardAuth: RequestHandler = async (req, res, next) => {
   try {
-    await requireAuth(req, res, next);
+    await adminOnly(req, res, next);
   } catch (err) {
-    if (err instanceof AppError && err.status === 401 && req.accepts(['json', 'html']) === 'html') {
+    const wantsHtml = req.accepts(['json', 'html']) === 'html';
+    if (err instanceof AppError && err.status === 401 && wantsHtml) {
       res.redirect(new URL('/login', env.FRONTEND_URL).toString());
+      return;
+    }
+    if (err instanceof AppError && err.status === 403 && wantsHtml) {
+      res
+        .status(403)
+        .type('html')
+        .send(
+          '<!doctype html><title>Admins only</title><body style="font-family:sans-serif;padding:2rem">' +
+            '<h1>Admins only</h1><p>The queue dashboard is limited to admin accounts.</p></body>',
+        );
       return;
     }
     next(err);
   }
+};
+
+function bearerMatches(header: string | undefined, expected: string | undefined): boolean {
+  if (!expected || !header?.startsWith('Bearer ')) return false;
+  const given = Buffer.from(header.slice('Bearer '.length));
+  const wanted = Buffer.from(expected);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+}
+
+/** /metrics: a scraper with METRICS_TOKEN, or an admin's browser session. */
+const metricsAuth: RequestHandler = async (req, res, next) => {
+  if (bearerMatches(req.get('authorization'), env.METRICS_TOKEN)) return next();
+  await adminOnly(req, res, next);
 };
 
 export interface AppOptions {
@@ -118,6 +154,10 @@ export function createApp(options: AppOptions = {}): Express {
   app.use(express.json({ limit: env.REQUEST_BODY_LIMIT }));
 
   app.use(healthRouter);
+  app.get('/metrics', metricsAuth, async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.type('text/plain; version=0.0.4').send(await renderMetrics());
+  });
   app.use('/api/auth', authRouter); // public: it starts and finishes the login itself
   // Slack redirects here through ngrok with no session cookie. The OAuth state identifies the user.
   app.use('/api/integrations/slack', slack.publicRouter);

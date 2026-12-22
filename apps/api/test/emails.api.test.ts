@@ -259,11 +259,16 @@ describe('GET /api/emails/counts', () => {
     const res = await get('/api/emails/counts');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ scheduled: 4, sent: 3, failed: 1 });
+    expect(res.body).toEqual({ scheduled: 4, sent: 3, failed: 1, uncertain: 0 });
   });
 
   it('is all zeros for a fresh account, and needs a session', async () => {
-    expect((await get('/api/emails/counts')).body).toEqual({ scheduled: 0, sent: 0, failed: 0 });
+    expect((await get('/api/emails/counts')).body).toEqual({
+      scheduled: 0,
+      sent: 0,
+      failed: 0,
+      uncertain: 0,
+    });
     expect((await request(app).get('/api/emails/counts')).status).toBe(401);
   });
 });

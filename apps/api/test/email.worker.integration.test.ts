@@ -124,7 +124,7 @@ describe('retries and backoff (real BullMQ)', () => {
   it('retries a transient failure with backoff and then succeeds', async () => {
     const { fake, sent } = smtp((m, call) =>
       call === 1
-        ? Promise.reject(Object.assign(new Error('blip'), { code: 'ECONNECTION' }))
+        ? Promise.reject(Object.assign(new Error('421 blip'), { responseCode: 421 }))
         : json.sendMail(m),
     );
     handle = createEmailWorker({ redis, mailer: createMailer(() => fake) });
@@ -140,7 +140,7 @@ describe('retries and backoff (real BullMQ)', () => {
 
   it('gives up after EMAIL_JOB_ATTEMPTS attempts and marks the email failed', async () => {
     const { fake, sent } = smtp(() =>
-      Promise.reject(Object.assign(new Error('still down'), { code: 'ECONNECTION' })),
+      Promise.reject(Object.assign(new Error('421 still down'), { responseCode: 421 })),
     );
     handle = createEmailWorker({ redis, mailer: createMailer(() => fake) });
     await createCampaign(userId, input({ recipients: ['a@x.com'] }), null);

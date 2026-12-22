@@ -1,15 +1,25 @@
-import type { EmailDetail, EmailRow, SearchHit, SenderSummary } from '@reachinbox/shared';
+import type {
+  EmailDetail,
+  EmailRow,
+  MeResponse,
+  SearchHit,
+  SenderSummary,
+} from '@reachinbox/shared';
 import { json } from './fakeApi';
 
-export const ME = {
+export const ME: MeResponse = {
   id: '6f1c2b8e-0000-4000-8000-000000000001',
   name: 'Ada Lovelace',
   email: 'ada@example.test',
   avatarUrl: null,
+  role: 'user',
 };
 
 /** Stubs for a signed-in user. Spread into stubApi({ ...signedIn, ... }). */
 export const signedIn = { 'GET /api/auth/me': () => json(200, ME) };
+
+/** Stubs for a signed-in admin (sees the queue dashboard link). */
+export const signedInAdmin = { 'GET /api/auth/me': () => json(200, { ...ME, role: 'admin' }) };
 
 let counter = 0;
 

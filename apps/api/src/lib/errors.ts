@@ -19,6 +19,8 @@ export const notFound = (message = 'Not found'): AppError =>
   new AppError(404, 'NOT_FOUND', message);
 export const unauthorized = (message = 'Authentication required'): AppError =>
   new AppError(401, 'UNAUTHORIZED', message);
+export const forbidden = (message = 'You do not have access to this'): AppError =>
+  new AppError(403, 'FORBIDDEN', message);
 export const validationError = (details: unknown, message = 'Invalid request'): AppError =>
   new AppError(400, 'VALIDATION_ERROR', message, details);
 

@@ -1,6 +1,7 @@
 import { Clock, ExternalLink, Send } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
+import { useCurrentUser } from '../../features/auth/useMe';
 import { useEmailCounts } from '../../features/emails/queries';
 import { useConfig } from '../../features/config/useConfig';
 import { SlackConnectButton } from '../../features/slack/SlackConnectButton';
@@ -45,6 +46,7 @@ function NavItem({ to, icon, label, count }: NavItemProps) {
 export function Sidebar() {
   const counts = useEmailCounts();
   const config = useConfig();
+  const user = useCurrentUser();
 
   return (
     <aside className="sticky top-0 flex h-screen w-[258px] shrink-0 flex-col gap-3 pt-[18px] pr-4 pl-1.5">
@@ -76,7 +78,8 @@ export function Sidebar() {
             <SlackConnectButton />
           </div>
         </div>
-        {config.data && (
+        {/* Only admins can open the queue dashboard, so only they see the link. */}
+        {config.data && user.role === 'admin' && (
           <a
             href={config.data.bullBoardPath}
             target="_blank"

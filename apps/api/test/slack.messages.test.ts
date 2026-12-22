@@ -15,6 +15,7 @@ const HOUR = 3600;
 const WINDOW = Math.floor(Date.parse('2026-11-11T10:00:00Z') / 1000 / HOUR);
 const START = WINDOW * HOUR; // 10:00 UTC
 const END = START + HOUR; //   11:00 UTC
+void START;
 
 const data = (over: Partial<RateLimitAlertData> = {}): RateLimitAlertData => ({
   userId: 'u1',
@@ -36,10 +37,14 @@ const sectionText = (message: ReturnType<typeof buildRateLimitMessage>): string 
 };
 
 describe('buildRateLimitMessage (spec 11.2)', () => {
+  const RESUME_S = END; // 11:00 UTC
+  const deferred = (over: Partial<RateLimitAlertData> = {}) =>
+    data({ resumeAt: RESUME_S * 1000, ...over });
+
   it('has a header, a plain-text fallback and Block Kit blocks', () => {
-    const message = buildRateLimitMessage(data(), { pending: 800, windowSeconds: HOUR });
+    const message = buildRateLimitMessage(deferred(), { pending: 800, windowSeconds: HOUR });
     expect(message.text).toBe(
-      'Hourly sending limit reached (200 per hour, sender limit). Remaining emails were deferred, not dropped.',
+      'Hourly sending limit reached (200 per rolling hour, sender limit). Remaining emails were deferred, not dropped.',
     );
     expect(message.blocks).toHaveLength(2);
     expect(message.blocks![0]).toEqual({
@@ -48,48 +53,54 @@ describe('buildRateLimitMessage (spec 11.2)', () => {
     });
   });
 
-  it('a sender-limit alert shows sender, limit, window, the deferral promise and the backlog', () => {
-    const text = sectionText(buildRateLimitMessage(data(), { pending: 800, windowSeconds: HOUR }));
+  it('a sender-limit alert shows sender, the rolling limit, when sending resumes and the backlog', () => {
+    const text = sectionText(
+      buildRateLimitMessage(deferred(), { pending: 800, windowSeconds: HOUR }),
+    );
     expect(text.split('\n')).toEqual([
-      '*Sender:* k2x9@ethereal.email · *Limit:* 200 / hour (sender limit)',
-      `*Window:* <!date^${START}^{time}|10:00 UTC> to <!date^${END}^{time}|11:00 UTC>`,
-      `Remaining emails were deferred, not dropped. Next sends start at <!date^${END}^{time}|11:00 UTC>.`,
+      '*Sender:* k2x9@ethereal.email · *Limit:* 200 per rolling hour (sender limit)',
+      `Remaining emails were deferred, not dropped. Next send at <!date^${RESUME_S}^{time}|11:00 UTC>.`,
       '*Campaign:* "Quick question about Q1 hiring" · 800 emails pending',
     ]);
   });
 
+  it('without a resume time (the send that FILLED the limit) it says what happens next', () => {
+    const text = sectionText(buildRateLimitMessage(data(), { pending: 5, windowSeconds: HOUR }));
+    expect(text).toContain('Further emails wait until the rolling window frees a seat.');
+  });
+
   it('a campaign-limit alert leads with the campaign, because every sender hits it together', () => {
     const text = sectionText(
-      buildRateLimitMessage(data({ limitKind: 'campaign', limit: 5 }), {
+      buildRateLimitMessage(deferred({ limitKind: 'campaign', limit: 5 }), {
         pending: 15,
         windowSeconds: HOUR,
       }),
     );
     const lines = text.split('\n');
     expect(lines[0]).toBe(
-      '*Campaign:* "Quick question about Q1 hiring" · *Limit:* 5 / hour (campaign limit)',
+      '*Campaign:* "Quick question about Q1 hiring" · *Limit:* 5 per rolling hour (campaign limit)',
     );
     expect(lines.at(-1)).toBe('15 emails of this campaign are still pending.');
     expect(text).not.toContain('*Sender:*');
   });
 
   it('renders times with Slack date tokens so each viewer sees their own timezone', () => {
-    const text = sectionText(buildRateLimitMessage(data(), { pending: 1, windowSeconds: HOUR }));
+    const text = sectionText(
+      buildRateLimitMessage(deferred(), { pending: 1, windowSeconds: HOUR }),
+    );
     expect(text).toMatch(/<!date\^\d+\^\{time\}\|\d\d:\d\d UTC>/);
   });
 
   it('names the window honestly when it is not an hour (the 60 s demo window)', () => {
-    const minute = buildRateLimitMessage(data({ window: 1000, limit: 5 }), {
+    const minute = buildRateLimitMessage(deferred({ limit: 5, resumeAt: 60_060_000 }), {
       pending: 3,
       windowSeconds: 60,
     });
-    expect(sectionText(minute)).toContain('5 / minute');
-    expect(sectionText(minute)).toContain(
-      '<!date^60000^{time}|16:40 UTC> to <!date^60060^{time}|16:41 UTC>',
-    );
+    expect(sectionText(minute)).toContain('5 per rolling minute');
+    expect(sectionText(minute)).toContain('<!date^60060^{time}|16:41 UTC>');
 
-    const odd = buildRateLimitMessage(data({ window: 1 }), { pending: 3, windowSeconds: 90 });
-    expect(sectionText(odd)).toContain('200 / 90 s window');
+    const odd = buildRateLimitMessage(deferred(), { pending: 3, windowSeconds: 90 });
+    expect(sectionText(odd)).toContain('200 per rolling 90 s window');
   });
 
   it('escapes Slack markup in the campaign subject and the sender address', () => {

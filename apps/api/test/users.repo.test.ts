@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { db } from '../src/db/client.js';
 import { users } from '../src/db/schema.js';
-import { findUserById, toMe, upsertGoogleUser } from '../src/modules/auth/users.repo.js';
+import {
+  findUserById,
+  setRoleByEmail,
+  toMe,
+  upsertGoogleUser,
+} from '../src/modules/auth/users.repo.js';
 import { eq } from 'drizzle-orm';
 
 const subs: string[] = [];
@@ -84,8 +89,38 @@ describe('findUserById', () => {
   });
 });
 
+describe('roles', () => {
+  const profile = (email: string) => ({ sub: newSub(), email, name: 'R', picture: null });
+
+  it('makes a new user a plain user by default', async () => {
+    expect((await upsertGoogleUser(profile('plain@example.test'), [])).role).toBe('user');
+  });
+
+  it('makes an address in ADMIN_EMAILS admin, case-insensitively', async () => {
+    const user = await upsertGoogleUser(profile('Boss@Example.test'), ['boss@example.test']);
+    expect(user.role).toBe('admin');
+  });
+
+  it('promotes an existing user on their next login once they are listed', async () => {
+    const p = profile('later@example.test');
+    expect((await upsertGoogleUser(p, [])).role).toBe('user');
+    expect((await upsertGoogleUser(p, ['later@example.test'])).role).toBe('admin');
+  });
+
+  it('never demotes on login: a role given by users:role stays', async () => {
+    const p = profile('kept@example.test');
+    await upsertGoogleUser(p, []);
+    await setRoleByEmail('kept@example.test', 'admin');
+    expect((await upsertGoogleUser(p, [])).role).toBe('admin');
+  });
+
+  it('setRoleByEmail returns undefined for an unknown address', async () => {
+    expect(await setRoleByEmail(`nobody-${newSub()}@example.test`, 'admin')).toBeUndefined();
+  });
+});
+
 describe('toMe', () => {
-  it('exposes only id, name, email and avatarUrl', async () => {
+  it('exposes only id, name, email, avatarUrl and role', async () => {
     const user = await upsertGoogleUser({
       sub: newSub(),
       email: 'me@example.test',
@@ -97,6 +132,7 @@ describe('toMe', () => {
       name: 'Me',
       email: 'me@example.test',
       avatarUrl: null,
+      role: 'user',
     });
   });
 });

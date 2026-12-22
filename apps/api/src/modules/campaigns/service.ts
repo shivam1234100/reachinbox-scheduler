@@ -11,9 +11,14 @@ import type { z } from 'zod';
 import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { campaigns, emails, type Campaign } from '../../db/schema.js';
-import { AppError, describeError } from '../../lib/errors.js';
-import { logger } from '../../lib/logger.js';
-import { enqueueEmails, jobIdFor, type EnqueueRow } from '../../queues/emailQueue.js';
+import { AppError } from '../../lib/errors.js';
+import { enqueueEmails, jobIdFor } from '../../queues/emailQueue.js';
+import {
+  OUTBOX_ENQUEUE_CAMPAIGN,
+  addToOutbox,
+  registerOutboxHandlers,
+  relayNow,
+} from '../outbox/relay.js';
 import { notifySearchIndex } from '../search/sync.js';
 import { findActiveSender, listActiveSenders } from '../senders/repo.js';
 import { assignSenders, effectiveGapMs, planTimes } from './planner.js';
@@ -106,6 +111,10 @@ export async function ensureCampaignEnqueued(campaignId: string): Promise<void> 
   }
 }
 
+registerOutboxHandlers({
+  [OUTBOX_ENQUEUE_CAMPAIGN]: ({ campaignId }) => ensureCampaignEnqueued(campaignId),
+});
+
 /** Queues every email of a campaign for the search index (idempotent: the index just re-syncs). */
 async function indexCampaign(campaignId: string): Promise<void> {
   let after: string | undefined;
@@ -150,7 +159,9 @@ async function resolveSenderIds(input: CreateCampaignInput): Promise<string[]> {
 
 /**
  * Spec section 7. Validate (done by the caller) → idempotency check → plan times → assign
- * senders → persist in ONE transaction → enqueue AFTER commit.
+ * senders → persist in ONE transaction, together with an outbox entry → enqueue AFTER commit.
+ * The outbox entry guarantees the enqueue happens even if Redis is down or the API dies right
+ * after the commit: the maintenance sweep relays whatever is still pending.
  */
 export async function createCampaign(
   userId: string,
@@ -185,8 +196,9 @@ export async function createCampaign(
     };
   });
 
+  let outboxId: number;
   try {
-    await db.transaction(async (tx) => {
+    outboxId = await db.transaction(async (tx) => {
       await tx.insert(campaigns).values({
         id: campaignId,
         userId,
@@ -203,6 +215,7 @@ export async function createCampaign(
       for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
         await tx.insert(emails).values(rows.slice(i, i + INSERT_CHUNK));
       }
+      return addToOutbox(tx, OUTBOX_ENQUEUE_CAMPAIGN, { campaignId });
     });
   } catch (err) {
     // Two identical submissions raced past the lookup above. The unique constraint let exactly
@@ -214,26 +227,13 @@ export async function createCampaign(
     throw err;
   }
 
-  // After commit. If we die or Redis is down right here, the rows exist without jobs: a retry
-  // with the same Idempotency-Key finishes the job (replay), and boot reconciliation
-  // covers the rest.
-  try {
-    const toEnqueue: EnqueueRow[] = rows.map((r) => ({
-      emailId: r.id,
-      jobId: r.jobId,
-      scheduledAt: r.scheduledAt,
-    }));
-    await enqueueEmails(toEnqueue, now.getTime());
-  } catch (err) {
-    logger.error({ campaignId, err: describeError(err) }, 'campaign saved but enqueue failed');
-    throw new AppError(
-      503,
-      'QUEUE_UNAVAILABLE',
-      'Your campaign was saved but could not be queued yet. Retry the same request to finish.',
-    );
-  }
+  // After commit: relay the outbox entry now (the usual case, a few milliseconds). If Redis is
+  // down, the entry stays pending and the maintenance sweep queues the emails shortly; the
+  // campaign is already safe in Postgres, so the request still succeeds. Planned times do not
+  // move, so emails due before the sweep simply go out a little late, in order.
+  await relayNow(outboxId);
 
-  // The campaign is saved and queued for sending. Now make it searchable. This never fails the
+  // The campaign is saved (and normally queued). Now make it searchable. This never fails the
   // request: search is a projection, and `npm run es:reindex` rebuilds it.
   await notifySearchIndex(rows.map((r) => r.id));
 

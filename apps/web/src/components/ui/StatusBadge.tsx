@@ -1,5 +1,5 @@
 import type { EmailStatus } from '@reachinbox/shared';
-import { CalendarClock, CircleAlert, Clock, Loader } from 'lucide-react';
+import { CalendarClock, CircleAlert, CircleHelp, Clock, Loader } from 'lucide-react';
 import { cn } from '../../lib/cn';
 
 const styles: Record<EmailStatus, string> = {
@@ -8,6 +8,7 @@ const styles: Record<EmailStatus, string> = {
   sending: 'border-primary bg-primary-tint text-primary-dark',
   sent: 'border-done-border bg-done-bg text-done-text',
   failed: 'border-fail-border bg-fail-bg text-fail-text',
+  uncertain: 'border-fail-border bg-fail-bg text-fail-text',
 };
 
 const LABELS: Record<EmailStatus, string> = {
@@ -16,6 +17,7 @@ const LABELS: Record<EmailStatus, string> = {
   sending: 'Sending',
   sent: 'Sent',
   failed: 'Failed',
+  uncertain: 'Unconfirmed',
 };
 
 interface StatusBadgeProps {
@@ -44,6 +46,7 @@ export function StatusBadge({ status, time, title, className }: StatusBadgeProps
       {status === 'deferred' && <CalendarClock className="size-3" aria-hidden />}
       {status === 'sending' && <Loader className="size-3 animate-spin" aria-hidden />}
       {status === 'failed' && <CircleAlert className="size-3" aria-hidden />}
+      {status === 'uncertain' && <CircleHelp className="size-3" aria-hidden />}
       {waiting && time ? (
         <>
           <span className="sr-only">{LABELS[status]}: </span>

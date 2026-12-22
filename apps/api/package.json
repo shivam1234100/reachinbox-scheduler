@@ -18,6 +18,9 @@
     "load:test": "tsx scripts/load-test.ts",
     "check:duplicates": "tsx scripts/check-duplicates.ts",
     "es:reindex": "tsx scripts/es-reindex.ts",
+    "emails:resolve": "tsx scripts/resolve-email.ts",
+    "users:role": "tsx scripts/users-role.ts",
+    "verify:recovery": "tsx scripts/verify-recovery.ts",
     "test": "vitest run"
   },
   "dependencies": {

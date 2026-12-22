@@ -46,6 +46,7 @@ export interface SearchEmailsParams {
 export const api = {
   me: () => apiFetch<MeResponse>('/auth/me'),
   logout: () => apiFetch<void>('/auth/logout', { method: 'POST' }),
+  logoutAll: () => apiFetch<void>('/auth/logout-all', { method: 'POST' }),
 
   config: () => apiFetch<ConfigResponse>('/config'),
   senders: () => apiFetch<SenderSummary[]>('/senders'),

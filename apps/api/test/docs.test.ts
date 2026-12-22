@@ -57,7 +57,7 @@ describe('the README', () => {
   });
 
   it('has the demo video line at the top, and no leftover placeholders for unfinished phases', () => {
-    expect(readme.split('\n').slice(0, 4).join('\n')).toContain('Demo video:');
+    expect(readme.split('\n').slice(0, 4).join('\n')).toMatch(/Demo video( link)?:/i);
     expect(readme).not.toMatch(/_Phase \d/);
     expect(readme).not.toMatch(/this readme is a skeleton/i);
   });

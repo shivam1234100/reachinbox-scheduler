@@ -125,6 +125,7 @@ export async function countEmails(userId: string): Promise<EmailCounts> {
     scheduled: sum(TAB_STATUSES.scheduled),
     sent: by.get('sent') ?? 0,
     failed: by.get('failed') ?? 0,
+    uncertain: by.get('uncertain') ?? 0,
   };
 }
 
@@ -146,9 +147,9 @@ export function buildTimeline(email: Email): TimelineEvent[] {
   if (email.status === 'sent' && email.sentAt) {
     events.push({ kind: 'sent', at: email.sentAt.toISOString() });
   }
-  if (email.status === 'failed') {
+  if (email.status === 'failed' || email.status === 'uncertain') {
     events.push({
-      kind: 'failed',
+      kind: email.status,
       at: email.updatedAt.toISOString(),
       ...(email.lastError ? { detail: email.lastError } : {}),
     });

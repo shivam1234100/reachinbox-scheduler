@@ -5,6 +5,7 @@ import type {
   SENDER_MODES,
   SLACK_FLASH,
   TABS,
+  USER_ROLES,
   createCampaignSchema,
 } from './schemas.js';
 
@@ -23,6 +24,7 @@ export interface SlackStatus {
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
 export type SenderMode = (typeof SENDER_MODES)[number];
 export type Tab = (typeof TABS)[number];
+export type UserRole = (typeof USER_ROLES)[number];
 
 /** What the client sends to POST /api/campaigns (before the server normalises it). */
 export type CreateCampaignRequest = z.input<ReturnType<typeof createCampaignSchema>>;
@@ -71,6 +73,8 @@ export interface MeResponse {
   name: string;
   email: string;
   avatarUrl: string | null;
+  /** Only admins see the queue dashboard link. */
+  role: UserRole;
 }
 
 export interface EmailRow {
@@ -96,9 +100,11 @@ export interface EmailCounts {
   scheduled: number;
   sent: number;
   failed: number;
+  /** Delivery outcome unknown (shown in the Sent tab, waiting for an operator). */
+  uncertain: number;
 }
 
-export type TimelineKind = 'scheduled' | 'deferred' | 'sending' | 'sent' | 'failed';
+export type TimelineKind = 'scheduled' | 'deferred' | 'sending' | 'sent' | 'failed' | 'uncertain';
 
 /** One step in an email's life, rebuilt from the row (there is no event table). */
 export interface TimelineEvent {
@@ -107,7 +113,7 @@ export interface TimelineEvent {
   at: string;
   /** `deferred` only: the time it was planned for before the hourly limit moved it. */
   from?: string;
-  /** `failed` only: the SMTP error. */
+  /** `failed` and `uncertain` only: what went wrong. */
   detail?: string;
 }
 

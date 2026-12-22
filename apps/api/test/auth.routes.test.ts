@@ -4,8 +4,9 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { db } from '../src/db/client.js';
-import { users } from '../src/db/schema.js';
+import { sessions, users } from '../src/db/schema.js';
 import { signSession } from '../src/modules/auth/session.js';
+import { issueSession } from '../src/modules/auth/sessions.repo.js';
 import { eq } from 'drizzle-orm';
 import { cleanupTestUsers, createTestUser } from './helpers.js';
 
@@ -51,35 +52,53 @@ describe('GET /api/auth/me', () => {
 
   it('returns 401 for an expired session', async () => {
     const user = await createTestUser();
-    const token = await signSession(user.id, new Date(Date.now() - 8 * DAY_MS));
+    const token = await issueSession(user.id, null, new Date(Date.now() - 8 * DAY_MS));
+    const res = await request(app).get('/api/auth/me').set('Cookie', sessionCookie(token));
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 for a validly signed token whose session row does not exist', async () => {
+    const user = await createTestUser();
+    const token = await signSession({ userId: user.id, sessionId: randomUUID() });
+    const res = await request(app).get('/api/auth/me').set('Cookie', sessionCookie(token));
+    expect(res.status).toBe(401);
+  });
+
+  it("returns 401 when a session is presented with someone else's user id", async () => {
+    const owner = await createTestUser();
+    const other = await createTestUser();
+    const ownerToken = await issueSession(owner.id);
+    const claims = JSON.parse(Buffer.from(ownerToken.split('.')[1]!, 'base64url').toString());
+    const token = await signSession({ userId: other.id, sessionId: claims.sid });
     const res = await request(app).get('/api/auth/me').set('Cookie', sessionCookie(token));
     expect(res.status).toBe(401);
   });
 
   it('returns 401 when the user no longer exists', async () => {
-    const token = await signSession(randomUUID());
+    const token = await signSession({ userId: randomUUID(), sessionId: randomUUID() });
     const res = await request(app).get('/api/auth/me').set('Cookie', sessionCookie(token));
     expect(res.status).toBe(401);
   });
 
-  it('returns exactly { id, name, email, avatarUrl } for a valid session', async () => {
+  it('returns exactly { id, name, email, avatarUrl, role } for a valid session', async () => {
     const user = await createTestUser({ name: 'Ada Lovelace', avatarUrl: null });
     const res = await request(app)
       .get('/api/auth/me')
-      .set('Cookie', sessionCookie(await signSession(user.id)));
+      .set('Cookie', sessionCookie(await issueSession(user.id)));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       id: user.id,
       name: 'Ada Lovelace',
       email: user.email,
       avatarUrl: null,
+      role: 'user',
     });
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('ends the session as soon as the user is deleted', async () => {
     const user = await createTestUser();
-    const cookie = sessionCookie(await signSession(user.id));
+    const cookie = sessionCookie(await issueSession(user.id));
     expect((await request(app).get('/api/auth/me').set('Cookie', cookie)).status).toBe(200);
 
     await db.delete(users).where(eq(users.id, user.id));
@@ -96,13 +115,50 @@ describe('POST /api/auth/logout', () => {
     const user = await createTestUser();
     const res = await request(app)
       .post('/api/auth/logout')
-      .set('Cookie', sessionCookie(await signSession(user.id)));
+      .set('Cookie', sessionCookie(await issueSession(user.id)));
     expect(res.status).toBe(204);
 
     const cleared = setCookieFor(res, 'ri_session');
     expect(cleared).toMatch(/^ri_session=;/);
     expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
     expect(cleared).toMatch(/Path=\//);
+  });
+
+  it('revokes the session on the server: a kept copy of the cookie stops working', async () => {
+    const user = await createTestUser();
+    const cookie = sessionCookie(await issueSession(user.id));
+    const other = sessionCookie(await issueSession(user.id)); // another device
+    expect((await request(app).post('/api/auth/logout').set('Cookie', cookie)).status).toBe(204);
+
+    expect((await request(app).get('/api/auth/me').set('Cookie', cookie)).status).toBe(401);
+    // Only that one session ended.
+    expect((await request(app).get('/api/auth/me').set('Cookie', other)).status).toBe(200);
+  });
+});
+
+describe('POST /api/auth/logout-all', () => {
+  it('requires a session', async () => {
+    expect((await request(app).post('/api/auth/logout-all')).status).toBe(401);
+  });
+
+  it('ends every session of that user, and only that user', async () => {
+    const user = await createTestUser();
+    const someoneElse = await createTestUser();
+    const laptop = sessionCookie(await issueSession(user.id));
+    const phone = sessionCookie(await issueSession(user.id));
+    const theirs = sessionCookie(await issueSession(someoneElse.id));
+
+    const res = await request(app).post('/api/auth/logout-all').set('Cookie', laptop);
+    expect(res.status).toBe(204);
+    expect(setCookieFor(res, 'ri_session')).toMatch(/^ri_session=;/);
+
+    expect((await request(app).get('/api/auth/me').set('Cookie', laptop)).status).toBe(401);
+    expect((await request(app).get('/api/auth/me').set('Cookie', phone)).status).toBe(401);
+    expect((await request(app).get('/api/auth/me').set('Cookie', theirs)).status).toBe(200);
+
+    const rows = await db.select().from(sessions).where(eq(sessions.userId, user.id));
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
   });
 });
 

@@ -10,12 +10,25 @@ export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const ISSUER = 'reachinbox-scheduler';
 const key = new TextEncoder().encode(env.SESSION_SECRET);
-const userIdSchema = z.uuid();
+const claimsSchema = z.object({ sub: z.uuid(), sid: z.uuid() });
 
-/** HS256 JWT whose subject is the user id. `issuedAt` is a parameter so tests can age a token. */
-export async function signSession(userId: string, issuedAt: Date = new Date()): Promise<string> {
+export interface SessionClaims {
+  userId: string;
+  /** The `sessions` row this token belongs to. Revoking the row ends the session. */
+  sessionId: string;
+}
+
+/**
+ * HS256 JWT: the subject is the user id and `sid` the session row. The signature only proves we
+ * issued it; requireAuth also checks that the session row is still live, which is what makes
+ * logout immediate. `issuedAt` is a parameter so tests can age a token.
+ */
+export async function signSession(
+  { userId, sessionId }: SessionClaims,
+  issuedAt: Date = new Date(),
+): Promise<string> {
   const iat = Math.floor(issuedAt.getTime() / 1000);
-  return new SignJWT({})
+  return new SignJWT({ sid: sessionId })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(userId)
     .setIssuer(ISSUER)
@@ -24,12 +37,12 @@ export async function signSession(userId: string, issuedAt: Date = new Date()): 
     .sign(key);
 }
 
-/** Returns the user id, or null for any token that is forged, expired or malformed. */
-export async function verifySession(token: string): Promise<string | null> {
+/** The claims, or null for any token that is forged, expired, malformed or from before `sid`. */
+export async function verifySession(token: string): Promise<SessionClaims | null> {
   try {
     const { payload } = await jwtVerify(token, key, { issuer: ISSUER, algorithms: ['HS256'] });
-    const parsed = userIdSchema.safeParse(payload.sub);
-    return parsed.success ? parsed.data : null;
+    const parsed = claimsSchema.safeParse(payload);
+    return parsed.success ? { userId: parsed.data.sub, sessionId: parsed.data.sid } : null;
   } catch {
     return null;
   }

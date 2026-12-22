@@ -1,10 +1,10 @@
-import { ChevronDown, LogOut } from 'lucide-react';
+import { ChevronDown, LogOut, MonitorX } from 'lucide-react';
 import { useLogout } from '../../features/auth/useLogout';
 import { useCurrentUser } from '../../features/auth/useMe';
 import { Avatar } from '../ui/Avatar';
 import { Dropdown, DropdownItem } from '../ui/Dropdown';
 
-/** Avatar, name and email from /me. The menu holds Logout. */
+/** Avatar, name and email from /me. The menu holds Logout and Log out of all devices. */
 export function UserCard() {
   const user = useCurrentUser();
   const logout = useLogout();
@@ -29,6 +29,10 @@ export function UserCard() {
       <DropdownItem disabled={logout.isPending} onClick={() => logout.mutate()}>
         <LogOut className="size-4" aria-hidden />
         Logout
+      </DropdownItem>
+      <DropdownItem disabled={logout.isPending} onClick={() => logout.mutate(true)}>
+        <MonitorX className="size-4" aria-hidden />
+        Log out of all devices
       </DropdownItem>
     </Dropdown>
   );

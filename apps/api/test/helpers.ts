@@ -12,12 +12,13 @@ import {
   type User,
 } from '../src/db/schema.js';
 import { encrypt } from '../src/lib/crypto.js';
-import { signSession } from '../src/modules/auth/session.js';
+import { issueSession } from '../src/modules/auth/sessions.repo.js';
 import { env } from '../src/config/env.js';
 import { redis } from '../src/lib/redis.js';
 import { closeQueues, getEmailQueue } from '../src/queues/emailQueue.js';
 import { closeNotificationQueue, getNotificationQueue } from '../src/queues/notificationQueue.js';
 import { closeSearchQueue, getSearchQueue } from '../src/queues/searchQueue.js';
+import { closeMaintenanceQueue, getMaintenanceQueue } from '../src/queues/maintenanceQueue.js';
 import { es } from '../src/lib/elastic.js';
 import { recreateEmailsIndex } from '../src/modules/search/indexAdmin.js';
 
@@ -135,7 +136,7 @@ export async function resetDatabase(): Promise<void> {
   const name = result.rows[0]?.name ?? '';
   if (!name.endsWith('_test')) throw new Error(`Refusing to wipe database "${name}"`);
   await db.execute(
-    sql`truncate table send_log, emails, campaigns, notification_log, slack_connections, senders, users restart identity cascade`,
+    sql`truncate table send_log, emails, campaigns, notification_log, slack_connections, senders, sessions, outbox, users restart identity cascade`,
   );
 }
 
@@ -144,6 +145,7 @@ export async function resetQueue(): Promise<void> {
   await getEmailQueue().obliterate({ force: true });
   await getNotificationQueue().obliterate({ force: true });
   await getSearchQueue().obliterate({ force: true });
+  await getMaintenanceQueue().obliterate({ force: true });
 }
 
 /** Empties the test search index (and recreates it with the real mapping). Test index only. */
@@ -181,10 +183,12 @@ export async function closeTestQueues(): Promise<void> {
   await closeQueues();
   await closeNotificationQueue();
   await closeSearchQueue();
+  await closeMaintenanceQueue();
 }
 
+/** A real session (row + signed cookie), exactly what logging in creates. */
 export async function sessionCookieFor(userId: string): Promise<string> {
-  return `ri_session=${await signSession(userId)}`;
+  return `ri_session=${await issueSession(userId, 'vitest')}`;
 }
 
 /** Polls until `check` returns a value, or throws after `timeoutMs`. */

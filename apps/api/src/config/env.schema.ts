@@ -12,6 +12,18 @@ const optionalString = z.preprocess(unsetIfPlaceholder, z.string().min(1).option
 const httpUrl = z.url({ protocol: /^https?$/ });
 const optionalHttpUrl = z.preprocess(unsetIfPlaceholder, httpUrl.optional());
 
+/** "a@x.com, B@y.com" → ['a@x.com', 'b@y.com']. Unset or blank → []. */
+const emailList = z.preprocess(
+  (value) =>
+    typeof value === 'string'
+      ? value
+          .split(',')
+          .map((part) => part.trim().toLowerCase())
+          .filter(Boolean)
+      : [],
+  z.array(z.email()),
+);
+
 const positiveInt = z.coerce.number().int().min(1);
 const nonNegativeInt = z.coerce.number().int().min(0);
 
@@ -47,6 +59,19 @@ export const envSchema = z.object({
     .regex(/^[A-Za-z0-9_-]+$/, 'may only contain letters, digits, - and _')
     .default('bull'),
   SHUTDOWN_TIMEOUT_MS: positiveInt.default(30_000),
+  /**
+   * Google accounts that become `admin` when they log in (comma-separated). Admins can open the
+   * queue dashboard and the metrics. `npm run users:role` changes roles later.
+   */
+  ADMIN_EMAILS: emailList,
+  /**
+   * Optional bearer token for GET /metrics, for a Prometheus scraper. Admins can always open
+   * /metrics in the browser; without a token nobody else can.
+   */
+  METRICS_TOKEN: z.preprocess(
+    unsetIfPlaceholder,
+    z.string().min(32, 'must be at least 32 characters (openssl rand -hex 32)').optional(),
+  ),
   HEALTH_CHECK_TIMEOUT_MS: positiveInt.default(2_000),
 
   // Infra
@@ -74,7 +99,13 @@ export const envSchema = z.object({
   MIN_DELAY_BETWEEN_SENDS_MS: nonNegativeInt.default(2_000),
   MAX_EMAILS_PER_HOUR_PER_SENDER: positiveInt.default(200),
   RATE_LIMIT_WINDOW_SECONDS: positiveInt.default(3_600),
+  /** How far ahead (in windows) a deferred email may be planned before it simply retries later. */
   RATE_LIMIT_MAX_LOOKAHEAD_WINDOWS: positiveInt.default(720),
+  /**
+   * The longest one SMTP exchange may stay silent before it is abandoned. It also bounds how long
+   * a sender's send turn is held, so a hung connection cannot block that sender for long.
+   */
+  SMTP_SOCKET_TIMEOUT_MS: positiveInt.default(30_000),
   EMAIL_JOB_ATTEMPTS: positiveInt.default(3),
   EMAIL_JOB_BACKOFF_MS: nonNegativeInt.default(5_000),
   MAX_RECIPIENTS_PER_CAMPAIGN: positiveInt.default(10_000),
@@ -97,6 +128,13 @@ export const envSchema = z.object({
   // The Scheduled and Sent lists (cursor paging)
   LIST_DEFAULT_PAGE_SIZE: positiveInt.default(25),
   LIST_MAX_PAGE_SIZE: positiveInt.default(100),
+
+  // Recovery and monitoring. The worker runs a maintenance sweep on this interval as a chain of
+  // BullMQ delayed jobs (no cron): it relays the outbox, re-checks every pending email against
+  // the queue, and raises an operational alert when something is stuck.
+  MAINTENANCE_INTERVAL_SECONDS: positiveInt.default(300),
+  /** An email this many minutes past its time without being sent counts as stuck (alert + metric). */
+  STUCK_EMAIL_MINUTES: positiveInt.default(10),
 
   // Bull Board
   BULL_BOARD_PATH: z

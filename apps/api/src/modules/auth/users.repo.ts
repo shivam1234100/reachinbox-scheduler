@@ -1,5 +1,6 @@
-import type { MeResponse } from '@reachinbox/shared';
-import { eq } from 'drizzle-orm';
+import type { MeResponse, UserRole } from '@reachinbox/shared';
+import { eq, sql } from 'drizzle-orm';
+import { env } from '../../config/env.js';
 import { db } from '../../db/client.js';
 import { users, type User } from '../../db/schema.js';
 
@@ -15,9 +16,21 @@ export async function findUserById(id: string): Promise<User | undefined> {
   return row;
 }
 
-/** Creates the user on first login and refreshes their Google profile on every later one. */
-export async function upsertGoogleUser(profile: GoogleProfile): Promise<User> {
+/** Whether ADMIN_EMAILS lists this address (case-insensitive). */
+export const isConfiguredAdmin = (email: string, admins: readonly string[] = env.ADMIN_EMAILS) =>
+  admins.includes(email.trim().toLowerCase());
+
+/**
+ * Creates the user on first login and refreshes their Google profile on every later one. An
+ * address in ADMIN_EMAILS is made admin. Login never demotes anyone: a role given with
+ * `npm run users:role` stays until it is changed the same way.
+ */
+export async function upsertGoogleUser(
+  profile: GoogleProfile,
+  admins: readonly string[] = env.ADMIN_EMAILS,
+): Promise<User> {
   const now = new Date();
+  const admin = isConfiguredAdmin(profile.email, admins);
   const [row] = await db
     .insert(users)
     .values({
@@ -25,6 +38,7 @@ export async function upsertGoogleUser(profile: GoogleProfile): Promise<User> {
       email: profile.email,
       name: profile.name,
       avatarUrl: profile.picture,
+      role: admin ? 'admin' : 'user',
       lastLoginAt: now,
     })
     .onConflictDoUpdate({
@@ -34,6 +48,7 @@ export async function upsertGoogleUser(profile: GoogleProfile): Promise<User> {
         name: profile.name,
         avatarUrl: profile.picture,
         lastLoginAt: now,
+        ...(admin ? { role: sql`'admin'::user_role` } : {}),
       },
     })
     .returning();
@@ -47,4 +62,15 @@ export const toMe = (user: User): MeResponse => ({
   name: user.name,
   email: user.email,
   avatarUrl: user.avatarUrl,
+  role: user.role,
 });
+
+/** For `npm run users:role`. Returns the updated user, or undefined when nobody has that email. */
+export async function setRoleByEmail(email: string, role: UserRole): Promise<User | undefined> {
+  const [row] = await db
+    .update(users)
+    .set({ role })
+    .where(eq(users.email, email.trim().toLowerCase()))
+    .returning();
+  return row;
+}

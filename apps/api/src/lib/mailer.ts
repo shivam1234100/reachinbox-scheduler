@@ -1,4 +1,5 @@
 import nodemailer, { type SentMessageInfo } from 'nodemailer';
+import { env } from '../config/env.js';
 import { decrypt } from './crypto.js';
 
 /** The part of a sender row the mailer needs. */
@@ -46,7 +47,14 @@ export interface Mailer {
 
 export type TransportFactory = (sender: SmtpSender) => MailTransport;
 
-/** One pooled SMTP transport per sender (spec 8.4: pool: true, maxConnections: 2). */
+/** Setting up a connection (TCP, greeting) should take seconds; past this it is a failure. */
+const SMTP_SETUP_TIMEOUT_MS = 10_000;
+
+/**
+ * One pooled SMTP transport per sender (spec 8.4: pool: true, maxConnections: 2). The timeouts
+ * are explicit (nodemailer's socket default is 10 minutes) so a hung server cannot hold the
+ * sender's send turn for long.
+ */
 export const smtpTransportFactory: TransportFactory = (sender) =>
   nodemailer.createTransport({
     host: sender.smtpHost,
@@ -55,6 +63,9 @@ export const smtpTransportFactory: TransportFactory = (sender) =>
     auth: { user: sender.smtpUser, pass: decrypt(sender.smtpPassEnc) },
     pool: true,
     maxConnections: 2,
+    connectionTimeout: SMTP_SETUP_TIMEOUT_MS,
+    greetingTimeout: SMTP_SETUP_TIMEOUT_MS,
+    socketTimeout: env.SMTP_SOCKET_TIMEOUT_MS,
   });
 
 export function createMailer(factory: TransportFactory = smtpTransportFactory): Mailer {
@@ -141,8 +152,58 @@ export function buildMessage(email: OutgoingEmail): Omit<MailMessage, 'from'> {
  * envelope. Network errors and 4xx replies are transient and get retried with backoff.
  */
 export function isPermanentSmtpError(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false;
-  const { responseCode, code } = err as { responseCode?: unknown; code?: unknown };
-  if (typeof responseCode === 'number' && responseCode >= 500 && responseCode < 600) return true;
-  return code === 'EAUTH' || code === 'EENVELOPE';
+  return classifySmtpError(err) === 'permanent';
+}
+
+/** Codes of errors that happen before the server could have received the message. */
+const NOT_DELIVERED_CODES = new Set(['EAUTH', 'EENVELOPE', 'EDNS', 'ESTREAM', 'EMESSAGE', 'ETLS']);
+/** Setup timeouts: the connection never got far enough to carry the message. */
+const SETUP_TIMEOUTS = new Set(['CONNECTION_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']);
+/** Socket errors that mean we never reached the server at all. */
+const UNREACHABLE = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EADDRNOTAVAIL',
+]);
+
+/**
+ * What an SMTP error says about delivery:
+ *   permanent  the server answered 5xx, or the request was invalid (EAUTH, EENVELOPE): do not retry
+ *   transient  certainly NOT delivered (a 4xx answer, or we never reached the server): retry
+ *   uncertain  the conversation broke with no answer (socket timeout, connection reset or
+ *              closed mid-session). The server may already have accepted the message, so a retry
+ *              could send it twice. The worker holds these for an operator instead.
+ * The rule leans safe: a reset that really happened before DATA is also held, which costs a
+ * manual decision but can never cost a duplicate.
+ */
+export type SmtpErrorClass = 'permanent' | 'transient' | 'uncertain';
+
+export function classifySmtpError(err: unknown): SmtpErrorClass {
+  if (typeof err !== 'object' || err === null) return 'transient';
+  const { responseCode, code, timeoutType, originalCode } = err as {
+    responseCode?: unknown;
+    code?: unknown;
+    timeoutType?: unknown;
+    originalCode?: unknown;
+  };
+  if (typeof responseCode === 'number') {
+    return responseCode >= 500 && responseCode < 600 ? 'permanent' : 'transient';
+  }
+  if (code === 'EAUTH' || code === 'EENVELOPE') return 'permanent';
+  if (typeof code === 'string' && NOT_DELIVERED_CODES.has(code)) return 'transient';
+  if (code === 'ETIMEDOUT') {
+    return typeof timeoutType === 'string' && SETUP_TIMEOUTS.has(timeoutType)
+      ? 'transient'
+      : 'uncertain';
+  }
+  if (code === 'ESOCKET' || code === 'ECONNECTION') {
+    return typeof originalCode === 'string' && UNREACHABLE.has(originalCode)
+      ? 'transient'
+      : 'uncertain';
+  }
+  // Anything else (a bug, an unexpected throw) is not an SMTP outcome: retry as before.
+  return 'transient';
 }

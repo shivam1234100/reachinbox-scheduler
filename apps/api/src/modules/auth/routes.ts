@@ -6,12 +6,8 @@ import { env } from '../../config/env.js';
 import { describeError } from '../../lib/errors.js';
 import { GoogleAuthError, createAuthorization, fetchGoogleProfile } from './google.js';
 import { currentUser, requireAuth } from './requireAuth.js';
-import {
-  SESSION_COOKIE,
-  sessionClearOptions,
-  sessionCookieOptions,
-  signSession,
-} from './session.js';
+import { SESSION_COOKIE, sessionClearOptions, sessionCookieOptions } from './session.js';
+import { issueSession, revokeAllSessions, revokeSession } from './sessions.repo.js';
 import { upsertGoogleUser } from './users.repo.js';
 
 /** Holds `state` and the PKCE verifier between the redirect to Google and the callback. */
@@ -93,7 +89,8 @@ authRouter.get('/google/callback', async (req, res) => {
   try {
     const profile = await fetchGoogleProfile(code, pending.codeVerifier);
     const user = await upsertGoogleUser(profile);
-    res.cookie(SESSION_COOKIE, await signSession(user.id), sessionCookieOptions());
+    const token = await issueSession(user.id, req.get('user-agent') ?? null);
+    res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
     res.redirect(new URL('/scheduled', env.FRONTEND_URL).toString());
   } catch (err) {
     // Log the reason, never the code or tokens.
@@ -107,7 +104,16 @@ authRouter.get('/me', requireAuth, (req, res) => {
   res.json(currentUser(req));
 });
 
-authRouter.post('/logout', requireAuth, (_req, res) => {
+// Revokes this session in the database, so the cookie is dead even if a copy of it survives.
+authRouter.post('/logout', requireAuth, async (req, res) => {
+  if (req.sessionId) await revokeSession(req.sessionId);
+  res.clearCookie(SESSION_COOKIE, sessionClearOptions());
+  res.status(204).end();
+});
+
+// Ends every session of this user, on every device (for a lost laptop or a leaked cookie).
+authRouter.post('/logout-all', requireAuth, async (req, res) => {
+  await revokeAllSessions(currentUser(req).id);
   res.clearCookie(SESSION_COOKIE, sessionClearOptions());
   res.status(204).end();
 });

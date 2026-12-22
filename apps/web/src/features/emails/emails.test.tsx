@@ -2,7 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiError, json, stubApi } from '../../test/fakeApi';
-import { emailDetail, emailRow, page, searchHit, signedIn } from '../../test/fixtures';
+import {
+  emailDetail,
+  emailRow,
+  page,
+  searchHit,
+  signedIn,
+  signedInAdmin,
+} from '../../test/fixtures';
 import { renderApp } from '../../test/renderApp';
 
 const LIST = 'GET /api/emails';
@@ -213,16 +220,17 @@ describe('Load more (keyset paging)', () => {
 });
 
 describe('the sidebar', () => {
-  it('shows the counts. Sent includes failed, because the Sent tab lists them', async () => {
+  it('shows the counts. Sent includes failed and unconfirmed, because the Sent tab lists them', async () => {
     stubApi({
       ...signedIn,
-      'GET /api/emails/counts': () => json(200, { scheduled: 12, sent: 780, failed: 5 }),
+      'GET /api/emails/counts': () =>
+        json(200, { scheduled: 12, sent: 780, failed: 5, uncertain: 2 }),
     });
     renderApp('/scheduled');
 
     const scheduled = await screen.findByRole('link', { name: /scheduled/i });
     await waitFor(() => expect(scheduled).toHaveTextContent('12'));
-    expect(screen.getByRole('link', { name: /^sent/i })).toHaveTextContent('785');
+    expect(screen.getByRole('link', { name: /^sent/i })).toHaveTextContent('787');
   });
 
   it('highlights the tab you are on', async () => {
@@ -233,8 +241,8 @@ describe('the sidebar', () => {
     expect(screen.getByRole('link', { name: /scheduled/i })).not.toHaveAttribute('aria-current');
   });
 
-  it('has a Compose button and a Queue dashboard link that opens Bull Board in a new tab', async () => {
-    stubApi({ ...signedIn });
+  it('shows an admin a Compose button and a Queue dashboard link that opens Bull Board in a new tab', async () => {
+    stubApi({ ...signedInAdmin });
     renderApp('/scheduled');
     expect(await screen.findByRole('link', { name: 'Compose' })).toHaveAttribute(
       'href',
@@ -243,6 +251,13 @@ describe('the sidebar', () => {
     const board = await screen.findByRole('link', { name: /queue dashboard/i });
     expect(board).toHaveAttribute('href', '/admin/queues');
     expect(board).toHaveAttribute('target', '_blank');
+  });
+
+  it('hides the Queue dashboard link from users who are not admins', async () => {
+    stubApi({ ...signedIn });
+    renderApp('/scheduled');
+    await screen.findByRole('link', { name: 'Compose' });
+    expect(screen.queryByRole('link', { name: /queue dashboard/i })).not.toBeInTheDocument();
   });
 
   it('Refresh reloads the lists and the counts', async () => {

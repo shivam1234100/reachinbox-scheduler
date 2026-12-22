@@ -4,6 +4,7 @@ import { encrypt } from '../src/lib/crypto.js';
 import {
   buildMessage,
   createMailer,
+  classifySmtpError,
   isPermanentSmtpError,
   toHtml,
   type MailMessage,
@@ -85,6 +86,32 @@ describe('isPermanentSmtpError', () => {
     ['string', false],
   ])('%j -> %s', (err, expected) => {
     expect(isPermanentSmtpError(err)).toBe(expected);
+  });
+});
+
+describe('classifySmtpError', () => {
+  it.each([
+    // The server answered: we know exactly what happened.
+    [{ responseCode: 550 }, 'permanent'],
+    [{ responseCode: 451 }, 'transient'],
+    [{ code: 'EAUTH' }, 'permanent'],
+    [{ code: 'EENVELOPE' }, 'permanent'],
+    // The message could not have reached the server.
+    [{ code: 'ETIMEDOUT', timeoutType: 'CONNECTION_TIMEOUT' }, 'transient'],
+    [{ code: 'ETIMEDOUT', timeoutType: 'GREETING_TIMEOUT' }, 'transient'],
+    [{ code: 'ESOCKET', originalCode: 'ECONNREFUSED' }, 'transient'],
+    [{ code: 'ECONNECTION', originalCode: 'ENOTFOUND' }, 'transient'],
+    [{ code: 'EDNS' }, 'transient'],
+    // The conversation broke with no answer: the server may already have the message.
+    [{ code: 'ETIMEDOUT', timeoutType: 'SOCKET_TIMEOUT' }, 'uncertain'],
+    [{ code: 'ETIMEDOUT' }, 'uncertain'],
+    [{ code: 'ECONNECTION' }, 'uncertain'],
+    [{ code: 'ESOCKET', originalCode: 'ECONNRESET' }, 'uncertain'],
+    // Not an SMTP outcome at all.
+    [new Error('boom'), 'transient'],
+    [null, 'transient'],
+  ])('%j -> %s', (err, expected) => {
+    expect(classifySmtpError(err)).toBe(expected);
   });
 });
 

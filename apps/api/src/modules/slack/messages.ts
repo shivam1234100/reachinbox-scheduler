@@ -1,4 +1,8 @@
-import type { RateLimitAlertData } from '../../queues/notificationQueue.js';
+import type {
+  OpsAlertData,
+  RateLimitAlertData,
+  UncertainAlertData,
+} from '../../queues/notificationQueue.js';
 import type { SlackMessage } from './webhook.js';
 
 /** Slack's mrkdwn treats & < > as markup, so user text (like a subject) must be escaped. */
@@ -24,38 +28,76 @@ export interface RateLimitContext {
   windowSeconds: number;
 }
 
-/** The alert from spec 11.2. */
+/**
+ * The alert from spec 11.2. The limit is a rolling window: at no moment do the last
+ * `windowSeconds` hold more than `limit` sends.
+ */
 export function buildRateLimitMessage(
   data: RateLimitAlertData,
   { pending, windowSeconds }: RateLimitContext,
 ): SlackMessage {
-  const start = data.window * windowSeconds;
-  const end = start + windowSeconds;
-  const limit = `${data.limit} / ${windowLabel(windowSeconds)} (${data.limitKind} limit)`;
+  const limit = `${data.limit} per rolling ${windowLabel(windowSeconds)} (${data.limitKind} limit)`;
   const subject = `"${escapeMrkdwn(data.campaignSubject)}"`;
+  const resume =
+    data.resumeAt === undefined
+      ? 'Further emails wait until the rolling window frees a seat.'
+      : `Remaining emails were deferred, not dropped. Next send at ${dateToken(
+          Math.ceil(data.resumeAt / 1000),
+        )}.`;
 
   const lines =
     data.limitKind === 'sender'
       ? [
           `*Sender:* ${escapeMrkdwn(data.senderEmail)} · *Limit:* ${limit}`,
-          `*Window:* ${dateToken(start)} to ${dateToken(end)}`,
-          `Remaining emails were deferred, not dropped. Next sends start at ${dateToken(end)}.`,
+          resume,
           `*Campaign:* ${subject} · ${pending} emails pending`,
         ]
       : [
           `*Campaign:* ${subject} · *Limit:* ${limit}`,
-          `*Window:* ${dateToken(start)} to ${dateToken(end)}`,
-          `Remaining emails were deferred, not dropped. Next sends start at ${dateToken(end)}.`,
+          resume,
           `${pending} emails of this campaign are still pending.`,
         ];
 
   return {
     text:
-      `Hourly sending limit reached (${data.limit} per ${windowLabel(windowSeconds)}, ` +
+      `Hourly sending limit reached (${data.limit} per rolling ${windowLabel(windowSeconds)}, ` +
       `${data.limitKind} limit). Remaining emails were deferred, not dropped.`,
     blocks: [
       { type: 'header', text: { type: 'plain_text', text: '⚠️ Hourly sending limit reached' } },
       { type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } },
+    ],
+  };
+}
+
+/** One email could not be confirmed as sent or not sent, so it is held for a decision. */
+export function buildUncertainMessage(data: UncertainAlertData): SlackMessage {
+  const lines = [
+    `*To:* ${escapeMrkdwn(data.recipient)} · *From:* ${escapeMrkdwn(data.senderEmail)}`,
+    `*Campaign:* "${escapeMrkdwn(data.campaignSubject)}"`,
+    `*Why:* ${escapeMrkdwn(data.reason)}`,
+    "It was not sent again automatically, to avoid a duplicate. Check the recipient's inbox or " +
+      'the SMTP logs, then resolve it with `npm run emails:resolve -- --id ' +
+      `${data.emailId} --as sent|failed|resend\`.`,
+  ];
+  return {
+    text: `Delivery uncertain for ${data.recipient}: held for a decision, not resent.`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: '❓ Delivery outcome unknown' } },
+      { type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } },
+    ],
+  };
+}
+
+/** A problem the maintenance sweep found, for admins. */
+export function buildOpsMessage(data: OpsAlertData): SlackMessage {
+  return {
+    text: `ReachInbox ops: ${data.title}`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: `🚨 ${data.title}` } },
+      {
+        type: 'section',
+        text: { type: 'mrkdwn', text: data.lines.map((line) => escapeMrkdwn(line)).join('\n') },
+      },
     ],
   };
 }

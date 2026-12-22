@@ -7,8 +7,6 @@ import { emails, type Email, type Sender } from '../src/db/schema.js';
 import { createMailer, type MailTransport } from '../src/lib/mailer.js';
 import { redis } from '../src/lib/redis.js';
 import { redisKey } from '../src/lib/redisKeys.js';
-import { windowOf } from '../src/lib/time.js';
-import { env } from '../src/config/env.js';
 import {
   createEmailProcessor as createProcessor,
   type EmailJob,
@@ -32,19 +30,13 @@ const failingTransport = (error: Error): MailTransport => ({
   close: () => {},
 });
 
-const job = (emailId: string, over: Partial<EmailJob> = {}): EmailJob => {
-  const stub: EmailJob = {
-    data: { emailId },
-    attemptsMade: 0,
-    opts: { attempts: 3 },
-    moveToDelayed: vi.fn(async () => {}),
-    updateData: vi.fn(async (data) => {
-      stub.data = data;
-    }),
-    ...over,
-  };
-  return stub;
-};
+const job = (emailId: string, over: Partial<EmailJob> = {}): EmailJob => ({
+  data: { emailId },
+  attemptsMade: 0,
+  opts: { attempts: 3 },
+  moveToDelayed: vi.fn(async () => {}),
+  ...over,
+});
 
 let sender: Sender;
 let userId: string;
@@ -116,10 +108,9 @@ describe('telling the search index about state changes', () => {
   it('a deferral reports "deferred"', async () => {
     const email = await seedEmail();
     const rec = recorder();
-    const next = windowOf(Date.now(), env.RATE_LIMIT_WINDOW_SECONDS) + 1;
     const process = processor({
       onEmailChanged: rec.onEmailChanged,
-      reserveSeat: async () => ({ window: next, seat: 0, filled: false }),
+      acquireTurn: async () => ({ kind: 'deferred', runAt: Date.now() + 60_000, limit: 'sender' }),
     });
 
     await expect(process(job(email.id), 'token')).rejects.toThrow(); // DelayedError

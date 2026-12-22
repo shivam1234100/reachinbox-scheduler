@@ -13,3 +13,7 @@ coverage
 # logs and OS files
 *.log
 .DS_Store
+
+# Screen recordings (the demo video is linked in the README, not committed)
+*.mov
+*.mp4

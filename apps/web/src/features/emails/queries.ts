@@ -44,7 +44,10 @@ export function useEmails(tab: Tab, enabled = true) {
   });
 }
 
-/** Counts for the sidebar badges. The Sent badge adds failed emails, because the Sent tab lists them. */
+/**
+ * Counts for the sidebar badges. The Sent badge adds failed and unconfirmed emails, because the
+ * Sent tab lists them.
+ */
 export function useEmailCounts() {
   return useQuery({
     queryKey: emailKeys.counts,
@@ -52,7 +55,7 @@ export function useEmailCounts() {
     refetchInterval: refetchWhileVisible,
     select: (counts) => ({
       scheduled: counts.scheduled,
-      sent: counts.sent + counts.failed,
+      sent: counts.sent + counts.failed + counts.uncertain,
     }),
   });
 }

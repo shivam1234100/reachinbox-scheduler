@@ -48,6 +48,7 @@ export async function claimForSending(emailId: string, claimToken: string): Prom
       attempts: sql`${emails.attempts} + 1`,
       claimToken,
       claimedAt: sql`now()`,
+      sendStartedAt: null,
       updatedAt: sql`now()`,
     })
     .where(
@@ -90,8 +91,10 @@ export async function finalizeSent(
         messageId: details.messageId,
         previewUrl: details.previewUrl,
         lastError: null,
+        sendStartedAt: null,
         updatedAt: sql`now()`,
       })
+      // `uncertain` may still become `sent`: a late sent marker proves the delivery.
       .where(and(eq(emails.id, email.id), notInArray(emails.status, ['sent', 'failed'])))
       .returning({ id: emails.id });
     if (updated.length === 0) return false;
@@ -142,7 +145,42 @@ export async function markAttemptFailed(
     .set({
       status: final ? 'failed' : 'scheduled',
       lastError: message.slice(0, MAX_ERROR_LENGTH),
+      sendStartedAt: null,
       updatedAt: sql`now()`,
     })
     .where(and(eq(emails.id, emailId), eq(emails.status, 'sending')));
+}
+
+/**
+ * Written right before the SMTP call, by the holder of the claim only. From this moment until the
+ * attempt is recorded, a crash leaves the delivery outcome unknown. Returns false when the claim
+ * was lost (another worker took over a stale claim), in which case nothing must be sent.
+ */
+export async function markSendStarted(emailId: string, claimToken: string): Promise<boolean> {
+  const updated = await db
+    .update(emails)
+    .set({ sendStartedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(
+      and(eq(emails.id, emailId), eq(emails.status, 'sending'), eq(emails.claimToken, claimToken)),
+    )
+    .returning({ id: emails.id });
+  return updated.length === 1;
+}
+
+/**
+ * The delivery outcome is unknown, so the email is NOT sent again automatically: a duplicate is
+ * worse than a held email. An operator resolves it (`npm run emails:resolve`). Only a row that is
+ * still in `sending` moves, so a concurrent finalize always wins.
+ */
+export async function markUncertain(emailId: string, reason: string): Promise<boolean> {
+  const updated = await db
+    .update(emails)
+    .set({
+      status: 'uncertain',
+      lastError: reason.slice(0, MAX_ERROR_LENGTH),
+      updatedAt: sql`now()`,
+    })
+    .where(and(eq(emails.id, emailId), eq(emails.status, 'sending')))
+    .returning({ id: emails.id });
+  return updated.length === 1;
 }

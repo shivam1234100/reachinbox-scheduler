@@ -1,7 +1,18 @@
 import { z } from 'zod';
 
-/** Lifecycle of one email row (Postgres is the source of truth). */
-export const EMAIL_STATUSES = ['scheduled', 'deferred', 'sending', 'sent', 'failed'] as const;
+/**
+ * Lifecycle of one email row (Postgres is the source of truth). `uncertain` means the worker
+ * stopped while SMTP was in progress, so nobody knows whether the message was delivered. It is
+ * never resent automatically (that could send a duplicate); an operator decides.
+ */
+export const EMAIL_STATUSES = [
+  'scheduled',
+  'deferred',
+  'sending',
+  'sent',
+  'failed',
+  'uncertain',
+] as const;
 export const emailStatusSchema = z.enum(EMAIL_STATUSES);
 
 /** Every API error uses this body: { error: { code, message, details? } }. */
@@ -17,6 +28,10 @@ export const LOGIN_ERRORS = [
   'login_failed',
 ] as const;
 export const loginErrorSchema = z.enum(LOGIN_ERRORS);
+
+/** `admin` may open the queue dashboard and the metrics; everyone else is a `user`. */
+export const USER_ROLES = ['user', 'admin'] as const;
+export const userRoleSchema = z.enum(USER_ROLES);
 
 /** What `?slack=` can say when Slack sends the browser back to the app. */
 export const SLACK_FLASH = ['connected', 'denied', 'error'] as const;
@@ -129,12 +144,12 @@ export const createCampaignSchema = (limits: CampaignLimits) =>
       };
     });
 
-/** Dashboard tabs. Scheduled shows scheduled, deferred and sending. Sent shows sent and failed. */
+/** Dashboard tabs. Scheduled shows scheduled, deferred and sending. Sent shows the finished ones. */
 export const TABS = ['scheduled', 'sent'] as const;
 export const tabSchema = z.enum(TABS);
 
 /** The statuses each tab shows (spec Figure 2). Search and the list endpoints use the same map. */
 export const TAB_STATUSES = {
   scheduled: ['scheduled', 'deferred', 'sending'],
-  sent: ['sent', 'failed'],
+  sent: ['sent', 'failed', 'uncertain'],
 } as const satisfies Record<(typeof TABS)[number], readonly (typeof EMAIL_STATUSES)[number][]>;

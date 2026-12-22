@@ -1,4 +1,4 @@
-import { EMAIL_STATUSES, SENDER_MODES } from '@reachinbox/shared';
+import { EMAIL_STATUSES, SENDER_MODES, USER_ROLES } from '@reachinbox/shared';
 import {
   bigserial,
   boolean,
@@ -12,6 +12,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 /**
  * Postgres is the source of truth for email state (spec section 6). All timestamps are
@@ -24,6 +25,7 @@ const createdAt = () => timestamptz('created_at').notNull().defaultNow();
 export const senderModeEnum = pgEnum('sender_mode', SENDER_MODES);
 export const emailStatusEnum = pgEnum('email_status', EMAIL_STATUSES);
 export const slackStatusEnum = pgEnum('slack_status', ['active', 'revoked']);
+export const userRoleEnum = pgEnum('user_role', USER_ROLES);
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -31,9 +33,32 @@ export const users = pgTable('users', {
   email: text('email').notNull(),
   name: text('name').notNull(),
   avatarUrl: text('avatar_url'),
+  /** `admin` can open Bull Board and the metrics. Set by ADMIN_EMAILS or `npm run users:role`. */
+  role: userRoleEnum('role').notNull().default('user'),
   createdAt: createdAt(),
   lastLoginAt: timestamptz('last_login_at'),
 });
+
+/**
+ * One row per login. The session cookie carries this id, and every request checks that the row
+ * is still live, so logging out (or "log out everywhere") ends a session at once instead of
+ * waiting for the JWT to expire.
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    revokedAt: timestamptz('revoked_at'),
+    /** Shown nowhere yet; kept so a future "active sessions" list can tell devices apart. */
+    userAgent: text('user_agent'),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
 
 export const senders = pgTable('senders', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -102,6 +127,11 @@ export const emails = pgTable(
     previewUrl: text('preview_url'),
     claimToken: text('claim_token'),
     claimedAt: timestamptz('claimed_at'),
+    /**
+     * Set just before the SMTP call and cleared when the attempt ends. A row found in `sending`
+     * with this set and no sent marker was interrupted mid-send: its outcome is unknown.
+     */
+    sendStartedAt: timestamptz('send_started_at'),
     createdAt: createdAt(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
@@ -164,6 +194,29 @@ export const notificationLog = pgTable('notification_log', {
   createdAt: createdAt(),
 });
 
+/**
+ * Transactional outbox. Work that must happen after a commit (queueing a campaign's jobs) is
+ * written in the SAME transaction as the data, so it can never be lost: the API relays it right
+ * after the commit, and the worker's maintenance sweep relays anything that is still pending.
+ */
+export const outbox = pgTable(
+  'outbox',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    kind: text('kind').notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: createdAt(),
+    processedAt: timestamptz('processed_at'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+  },
+  (t) => [
+    index('outbox_pending_idx')
+      .on(t.createdAt)
+      .where(sql`${t.processedAt} is null`),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Sender = typeof senders.$inferSelect;
@@ -171,3 +224,5 @@ export type Campaign = typeof campaigns.$inferSelect;
 export type Email = typeof emails.$inferSelect;
 export type SlackConnection = typeof slackConnections.$inferSelect;
 export type NotificationLogRow = typeof notificationLog.$inferSelect;
+export type Session = typeof sessions.$inferSelect;
+export type OutboxRow = typeof outbox.$inferSelect;

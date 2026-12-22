@@ -53,6 +53,9 @@ export default defineConfig({
       SLACK_CLIENT_SECRET: 'test-slack-client-secret',
       SLACK_REDIRECT_URI: 'https://example.ngrok-free.dev/api/integrations/slack/callback',
       REQUEST_BODY_LIMIT: '1mb',
+      // A fixture scrape token for the /metrics tests (32+ characters, not a real secret).
+      METRICS_TOKEN: 'test-metrics-token-0123456789abcdef',
+      MAINTENANCE_INTERVAL_SECONDS: '60',
     },
   },
 });

@@ -5,6 +5,8 @@ import { closeRedis, createBullConnection } from './connection.js';
 
 export const NOTIFICATION_QUEUE = 'notifications';
 export const SLACK_RATE_LIMIT_JOB = 'slack.rateLimitHit';
+export const SLACK_UNCERTAIN_JOB = 'slack.deliveryUncertain';
+export const SLACK_OPS_JOB = 'slack.opsAlert';
 
 /**
  * Everything the alert needs. The message itself is built when the job runs, so a retry always
@@ -16,22 +18,44 @@ export interface RateLimitAlertData {
   campaignSubject: string;
   senderId: string;
   senderEmail: string;
-  /** The window that ran out of seats. */
+  /** Time bucket (epoch / window length). Only used so one bucket produces one alert. */
   window: number;
   limit: number;
   limitKind: 'sender' | 'campaign';
+  /** When sending resumes (epoch ms), when the email that hit the limit was deferred. */
+  resumeAt?: number;
 }
+
+/** An email whose delivery outcome is unknown, so it is held instead of being sent again. */
+export interface UncertainAlertData {
+  userId: string;
+  emailId: string;
+  recipient: string;
+  campaignSubject: string;
+  senderEmail: string;
+  reason: string;
+}
+
+/** An operational problem found by the maintenance sweep. Goes to every admin's Slack. */
+export interface OpsAlertData {
+  userId: string;
+  /** Short title, for example "Emails are overdue". */
+  title: string;
+  lines: string[];
+}
+
+export type NotificationJobData = RateLimitAlertData | UncertainAlertData | OpsAlertData;
 
 const ONE_DAY_S = 24 * 60 * 60;
 
-let queue: Queue<RateLimitAlertData> | undefined;
+let queue: Queue<NotificationJobData> | undefined;
 let connection: Redis | undefined;
 
 /** Created on first use, so importing this module opens no Redis connection. */
-export function getNotificationQueue(): Queue<RateLimitAlertData> {
+export function getNotificationQueue(): Queue<NotificationJobData> {
   if (!queue) {
     connection = createBullConnection('reachinbox-queue-notifications');
-    queue = new Queue<RateLimitAlertData>(NOTIFICATION_QUEUE, {
+    queue = new Queue<NotificationJobData>(NOTIFICATION_QUEUE, {
       connection,
       prefix: env.QUEUE_PREFIX,
       defaultJobOptions: {
